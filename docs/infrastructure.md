@@ -100,19 +100,47 @@ Each capsule has its own Nextflow work directory, `work/job-{id}/`. From v1.5.0 
 
 | Nextflow process | CPUs | Memory on attempt 1 | Partition |
 |---|---|---|---|
-| `job_dispatch` | 4 | 32 GB | `mit_normal` |
-| `preprocessing` | 16 | 64 GB | `mit_normal` |
-| `spikesort_kilosort4`, `spikesort_kilosort25`, `spikesort_dartsort` | 16 + 1 GPU | 64 GB, fixed | `mit_normal_gpu` |
-| `spikesort_spykingcircus2`, `spikesort_lupin` | 16 | 64 GB | `mit_normal` |
-| `postprocessing` | 16 | 64 GB | `mit_normal` |
-| `quality_control` | 16 | 48 GB | `mit_normal` |
-| `nwb_ecephys` | 4 | 96 GB | `mit_normal` |
+| `save_provenance` | 1 | 2 GB | `mit_normal` |
+| `job_dispatch` | 4 | 16 GB | `mit_normal` |
+| `preprocessing` | 16 | 16 GB | `mit_normal` |
+| `spikesort_kilosort4`, `spikesort_kilosort25`, `spikesort_dartsort` | 16 + 1 GPU | 16 GB | `mit_normal_gpu` |
+| `spikesort_spykingcircus2`, `spikesort_lupin` | 16 | 16 GB | `mit_normal` |
+| `postprocessing` | 16 | 16 GB | `mit_normal` |
+| `quality_control` | 16 | 16 GB | `mit_normal` |
+| `nwb_ecephys` | 4 | 16 GB | `mit_normal` |
+| `curation`, `visualization`, `results_collector`, `quality_control_collector`, `nwb_subject`, `nwb_units` | 4 | 16 GB | `mit_normal` |
 
-These figures come from `configs/name-mit+engaging_revision-10.config`, which the `default` config key points to. Every step on `mit_normal` asks for its memory times the attempt number, so a step asks for twice its base on a second attempt and three times on a third. Nextflow retries a step only when SLURM killed it for running out of memory, which shows as exit status 137. Any other failure still stops the capsule. `resourceLimits` caps every request at 16 CPUs, 256 GB and 12 hours. A retry stops once an attempt has run at the 256 GB cap, and `maxRetries` allows three retries at most. The GPU sorters keep a fixed 64 GB and are never retried, since the limits of `mit_normal_gpu` have not been measured.
+These figures come from `configs/name-mit+engaging_revision-11.config`, which the `default` config key points to. Every step asks for 16 GB on its first attempt and doubles it on each retry, so 16, 32, 64, 128 and then 256 GB. `save_provenance` starts at 2 GB instead, since it never uses more than a few MB. `resourceLimits` caps every request at 16 CPUs, 256 GB and 12 hours. A retry stops once an attempt has run at the 256 GB cap, and `maxRetries` allows four retries, which is what reaching the cap takes. Any failure that is not an out-of-memory failure still stops the capsule.
+
+Nextflow counts a step as out of memory in two cases.
+
+| Exit status | Also needs | What happened |
+|---|---|---|
+| 137 | Nothing | SLURM's cgroup killed the step itself. Its `.command.err` ends with a shell `Killed` line. |
+| 1 | `.command.err` matches `BrokenProcessPool`, `MemoryError`, `_ArrayMemoryError` or `Killed` | SLURM killed a worker inside a process pool, and the step's Python process exited with `BrokenProcessPool`. A step that cannot allocate an array exits the same way with `MemoryError`, or numpy's `_ArrayMemoryError`. |
+
+`MemoryError` is matched as a whole word, so the CUDA `torch.OutOfMemoryError` of a GPU sorter does not count, since more host memory would not help it. A `BrokenProcessPool` with any other exit status does not count either. Exit 140 is SLURM's time limit, for example. The `errorStrategy` closure reads `.command.err` through `task.workDir`, which Nextflow sets before it evaluates the closure. Under `NXF_SYNTAX_PARSER=v1` with Nextflow 25.10.4, each of these cases retries or stops as described. The status page labels exit 137 and `BrokenProcessPool` failures as memory retries, which covers every match seen in past capsules.
+
+The GPU sorters retry the same way. The ORCD documentation gives each GPU 256 GB of its node's memory, on both the L40S and the H200 nodes of `mit_normal_gpu`, so the same 256 GB cap applies there. Whether SLURM enforces a lower per-job or per-user cap on that partition has not been measured.
 
 The cap matters because SLURM limits how much memory one user's jobs may hold at once. On `mit_normal`, DANDI never had more than 384 GB running at once, and a second 256 GB step always waited with the reason `QOSMaxMemoryPerUser` while one ran. The per-user cap is therefore below 512 GB, and revision 8's 256 GB requests ran about one at a time across every capsule. `sacctmgr show qos format=name,maxtrespu%60` on the cluster shows the exact cap. 256 GB is the largest request seen to run there, so no retry asks for more.
 
-The bases come from the `peak_rss` column of the `trace.txt` in each capsule's `logs/`, over the capsules in Dandisets `001697` and `001873`. Since revision 5, 93% of `preprocessing` runs peaked at 64 GB or less, and every `nwb_ecephys` run on revision 8 peaked under 96 GB. `quality_control` never passed 39 GB in 300 runs. Nextflow sums the peak of every process in a step's tree, so `peak_rss` overstates steps with many workers. About a third of `postprocessing` runs report more than the 64 GB they were given and still finished. Retries therefore scale by attempt rather than from the failed attempt's `task.previousTrace.peak_rss`. That field is also empty after an out-of-memory kill, since the step never writes its trace. A step whose worker is killed may instead exit 1 with `BrokenProcessPool`, which is not retried.
+The `peak_rss` column of the `trace.txt` in each capsule's `logs/` shows how many attempts a step now takes. The table counts the finished runs on revisions 5 through 10 in Dandisets `001697` and `001873`, by the first attempt whose memory is at least the run's peak.
+
+| Nextflow process | Runs | Median peak | 90th percentile | Runs by attempts, 1 / 2 / 3 / 4 / 5 / over the cap | Typical attempts |
+|---|---|---|---|---|---|
+| `job_dispatch` | 70 | 1.0 GB | 13.6 GB | 65 / 5 / 0 / 0 / 0 / 0 | 1 |
+| `preprocessing` | 81 | 10.6 GB | 53.2 GB | 63 / 7 / 6 / 2 / 3 / 0 | 1 |
+| `spikesort_kilosort4` | 48 | 4.2 GB | 14.9 GB | 45 / 1 / 2 / 0 / 0 / 0 | 1 |
+| `spikesort_lupin` | 17 | 13.6 GB | 106.5 GB | 11 / 2 / 0 / 3 / 1 / 0 | 1 |
+| `postprocessing` | 60 | 38.1 GB | 145.0 GB | 19 / 9 / 9 / 16 / 5 / 2 | 3 |
+| `curation` | 58 | 1.5 GB | 11.6 GB | 56 / 2 / 0 / 0 / 0 / 0 | 1 |
+| `visualization` | 50 | 4.8 GB | 22.9 GB | 36 / 14 / 0 / 0 / 0 / 0 | 1 |
+| `quality_control` | 41 | 7.4 GB | 33.2 GB | 23 / 13 / 5 / 0 / 0 / 0 | 1 |
+| `nwb_ecephys` | 62 | 32.5 GB | 99.8 GB | 17 / 12 / 11 / 22 / 0 / 0 | 3 |
+| `nwb_units`, `results_collector`, `quality_control_collector` | 36 or more | 1 GB or less | 5 GB or less | all on 1 | 1 |
+
+No Kilosort 2.5, Spyking Circus 2 or DARTsort run has finished yet with a trace. Nextflow sums the peak of every process in a step's tree, so `peak_rss` overstates steps with many workers. The `postprocessing` counts are therefore pessimistic. Its two runs over the cap finished on revision 5, which gave it 64 GB. Retries scale by attempt rather than from the failed attempt's `task.previousTrace.peak_rss`, since that field is empty after an out-of-memory kill. The step never writes its trace.
 
 A requeued capsule resumes with `-resume`. Its finished steps are cached, but a step that had not finished starts again at attempt 1 with its base memory. It climbs back to the memory it needs through the same retries, so a requeue can repeat an out-of-memory failure that the earlier run had already passed. The `process_wall_time_seconds` of a capsule counts its failed attempts too, since its timeline lists them.
 

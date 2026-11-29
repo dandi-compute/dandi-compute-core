@@ -54,9 +54,14 @@
     "md5": "b4c72f7f0f275b6097aa1b89954c4d93",
     "description": "Revised configuration to pass the Figpack settings through to the containers in place of the Kachery ones. From pipeline v1.4.1 the visualization step publishes its views through Figpack instead of SortingView and Kachery, and skips itself when FIGPACK_API_KEY is not set. Nothing reads KACHERY_ZONE or KACHERY_API_KEY at those releases. Otherwise identical to revision 9."
   },
+  "v11": {
+    "path": "name-mit+engaging_revision-11.config",
+    "md5": "02485167f11e4d46ea3b04d7684e8456",
+    "description": "Revised configuration to start every step at 16 GB and double its memory on each retry, so 16, 32, 64, 128 and 256 GB, with up to four retries. save_provenance starts at 2 GB instead, since it never uses more than a few MB. A step is retried when it ran out of memory. That is exit 137 from SLURM's OOM kill, or exit 1 when the step's .command.err shows BrokenProcessPool, MemoryError, numpy's _ArrayMemoryError or a shell 'Killed' line, which is how a worker killed inside a process pool surfaces. Retrying still stops once an attempt has run at the 256 GB cap, and any other failure still stops the capsule. The GPU sorters now start at 16 GB and retry the same way, up to 256 GB, the memory share of one GPU on mit_normal_gpu. Otherwise identical to revision 10."
+  },
   "default": {
-    "path": "name-mit+engaging_revision-10.config",
-    "md5": "b4c72f7f0f275b6097aa1b89954c4d93",
+    "path": "name-mit+engaging_revision-11.config",
+    "md5": "02485167f11e4d46ea3b04d7684e8456",
     "description": "The current recommended configuration."
   }
 }
