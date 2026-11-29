@@ -3,7 +3,7 @@ Check that an LFP capsule run left the outputs and logs a capsule needs.
 
 This runs inside the LFP image, which has pynwb. It checks that the output NWB file holds one LFP
 `ElectricalSeries` under `processing/ecephys`, at the rate the parameters resample to and spanning
-the input recording, and that duct left its logs in the capsule's `logs/`. The summary goes to the
+the input recording, and that duct recorded the run's resource usage in the capsule's `logs/`. The summary goes to the
 job summary.
 """
 
@@ -95,8 +95,15 @@ def find_lfp_problems(
 
 @beartype.beartype
 def find_log_problems(log_directory: pathlib.Path, /) -> list[str]:
-    duct_files = sorted(path.name for path in log_directory.glob("duct_*"))
-    problems = [] if duct_files else [f"duct left no logs in '{log_directory}'."]
+    info_file_path = log_directory / "duct_info.json"
+    if not info_file_path.exists():
+        problems = [f"duct left no 'duct_info.json' in '{log_directory}'."]
+        return problems
+
+    execution_summary = json.loads(info_file_path.read_text())["execution_summary"]
+    problems = []
+    if not execution_summary["num_samples"] or execution_summary["peak_rss"] is None:
+        problems.append("duct recorded no resource usage. Its sampler needs `ps` in the image.")
     return problems
 
 

@@ -16,6 +16,7 @@ on:
   pull_request:
     paths:
       - '.github/end_to_end/**'
+      - '!.github/end_to_end/lfp/**'
       - '.github/workflows/end_to_end_tests.yml'
 
 permissions:
