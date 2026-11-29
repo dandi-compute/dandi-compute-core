@@ -30,6 +30,7 @@ def test_resolve_filter_kwargs_defaults() -> None:
         "filter_order": 4,
         "ftype": "butter",
         "direction": "forward-backward",
+        "ignore_low_freq_error": True,
     }
 
 

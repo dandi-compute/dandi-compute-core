@@ -123,6 +123,7 @@ def test_extract_lfp_forwards_filter_and_reference_and_resample(monkeypatch) -> 
         "filter_order": 8,
         "ftype": "bessel",
         "direction": "forward",
+        "ignore_low_freq_error": True,
     }
     assert events_by_name["common_reference"] == {"reference": "global", "operator": "median", "groups": None}
     assert events_by_name["resample"] == 1000
