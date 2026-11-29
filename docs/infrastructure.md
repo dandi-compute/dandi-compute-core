@@ -142,6 +142,8 @@ The script uploads the capsule from a trap on exit, so it is uploaded however th
 
 Since the image tag follows the package version, every version merged to `main` gets its own image. Each such push bumps the version, so no capsule is prepared against a version without one. Capsules prepared in the few minutes before the build finishes fail to pull the image, and they upload their logs and read as `failed`.
 
+The `LFP end-to-end tests` workflow runs a capsule's own `submit.sh` on a GitHub runner, inside the image built from the checkout, on the example asset `sourcedata/aind-sample.nwb`. Only the module system and the archive are stubbed. The workflow checks that the output holds the LFP at the resampled rate over the whole recording, that duct left its logs, and that the upload ran from the image. A second capsule names an image tag that does not exist, and the workflow checks that it fails and still uploads its logs. On its weekly schedule the workflow also checks that the image for `main`'s version is published.
+
 ## Reading input data
 
 Capsules never download their input. The cluster keeps a mirror of the archive's S3 blobs, and a capsule's script points straight at the blob by content ID:

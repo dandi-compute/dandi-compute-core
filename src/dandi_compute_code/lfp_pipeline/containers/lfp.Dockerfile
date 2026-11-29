@@ -5,10 +5,12 @@ FROM neurodebian:trixie
 LABEL org.opencontainers.image.source="https://github.com/dandi-compute/dandi-compute-core"
 LABEL org.opencontainers.image.description="Runtime environment for the DANDI Compute LFP extraction pipeline (dandi_compute_code.lfp_pipeline)."
 
+# duct samples memory and CPU use with ps, which procps provides.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         git \
+        procps \
         python3 \
         python3-pip \
         python3-venv \

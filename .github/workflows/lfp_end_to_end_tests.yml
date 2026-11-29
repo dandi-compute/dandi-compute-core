@@ -1,0 +1,241 @@
+name: LFP end-to-end tests
+
+# Runs an LFP capsule's own `submit.sh` on the example asset, inside the LFP image built from this
+# checkout, the way an array task runs it on the cluster. Only the module system and the archive
+# are stood in for. A second capsule names an image tag that does not exist and has to fail while
+# still uploading its logs. A run takes about ten minutes.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 14 * * 1'  # Mondays, 9:43 am EST
+  pull_request:
+    paths:
+      - 'src/dandi_compute_code/lfp_pipeline/**'
+      - '.github/end_to_end/lfp/**'
+      - '.github/workflows/lfp_end_to_end_tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The example recording, `sourcedata/aind-sample.nwb`: 32 channels for 3 minutes at 25 kHz.
+  ASSET_URL: https://api.dandiarchive.org/api/assets/7c1e2502-b7ba-4269-afb3-9a1dd431c767/download/
+  CONTENT_ID: 048d1ee9-83b7-491f-8f02-1ca615b1d455
+  # The capsule binds both blob partitions of the cluster's mirror, so the run happens under them.
+  BLOB_DIRECTORY: /orcd/data/dandi/001/blobs
+  E2E_ROOT: /orcd/data/dandi/001/dandi-compute
+  LOCAL_IMAGE: dandi-compute-lfp:end-to-end
+  MISSING_IMAGE: ghcr.io/dandi-compute/dandi-compute-lfp:end-to-end-tag-that-does-not-exist
+
+jobs:
+  capsule:
+    name: LFP capsule
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install the package
+        run: pip install -e .
+
+      - name: Set the run's paths
+        run: |
+          {
+            echo "IMAGE_FILE_PATH=$E2E_ROOT/work/apptainer_cache/lfp.sif"
+            echo "STUB_DIRECTORY=$E2E_ROOT/stubs"
+            echo "CALLS_FILE_PATH=$E2E_ROOT/stubs/calls"
+            echo "DONE_TRACKER_FILE_PATH=$E2E_ROOT/processing/done.txt"
+            echo "CAPSULE=$E2E_ROOT/processing/capsule-runs"
+            echo "MISSING_IMAGE_CAPSULE=$E2E_ROOT/processing/capsule-missing-image"
+            echo "MEASUREMENTS=$RUNNER_TEMP/measurements"
+          } >> "$GITHUB_ENV"
+
+      - name: Create the cluster's directories
+        run: |
+          sudo mkdir -p /orcd/data/dandi/001 /orcd/data/dandi/002
+          sudo chown -R "$(id -u):$(id -g)" /orcd
+          mkdir -p "$BLOB_DIRECTORY" "$(dirname "$IMAGE_FILE_PATH")" "$E2E_ROOT/processing" "$STUB_DIRECTORY/image" "$STUB_DIRECTORY/host" "$MEASUREMENTS"
+
+      # Ubuntu 24.04 confines unprivileged user namespaces, which Apptainer runs in without setuid.
+      - name: Install Apptainer
+        run: |
+          sudo add-apt-repository -y ppa:apptainer/ppa
+          sudo apt-get update
+          sudo apt-get install -y apptainer squashfs-tools
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          apptainer --version
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the LFP image from this checkout
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: src/dandi_compute_code/lfp_pipeline/containers/lfp.Dockerfile
+          load: true
+          push: false
+          tags: ${{ env.LOCAL_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The capsule finds its image already in the shared cache, as every capsule after the first does.
+      - name: Convert the image for Apptainer
+        run: |
+          START=$(date +%s)
+          apptainer build "$IMAGE_FILE_PATH" "docker-daemon://$LOCAL_IMAGE"
+          echo $(( $(date +%s) - START )) > "$MEASUREMENTS/convert_seconds"
+          ls -l "$IMAGE_FILE_PATH"
+
+      - name: Download the example asset
+        run: |
+          START=$(date +%s)
+          curl --fail --silent --show-error --location --retry 3 --output "$BLOB_DIRECTORY/$CONTENT_ID" "$ASSET_URL"
+          echo $(( $(date +%s) - START )) > "$MEASUREMENTS/download_seconds"
+          ls -l "$BLOB_DIRECTORY"
+
+      # Nothing is uploaded to the archive. The stub inside the image records the upload and checks
+      # that the image's own DANDI CLI runs. The stub on the host stands in for the CLI of the job's
+      # environment, which a capsule whose image could not be pulled falls back to.
+      - name: Stand in for the archive
+        run: |
+          cat > "$STUB_DIRECTORY/image/dandi" <<'EOF'
+          #!/bin/sh
+          echo "image: dandi $* from $PWD with token ${DANDI_API_KEY:-none}" >> "$CALLS_FILE_PATH"
+          /opt/venv/bin/dandi --version >> "$CALLS_FILE_PATH"
+          EOF
+          cat > "$STUB_DIRECTORY/host/dandi" <<'EOF'
+          #!/bin/sh
+          echo "host: dandi $* from $PWD with token ${DANDI_API_KEY:-none}" >> "$CALLS_FILE_PATH"
+          EOF
+          sed -i "s#\$CALLS_FILE_PATH#$CALLS_FILE_PATH#" "$STUB_DIRECTORY/image/dandi" "$STUB_DIRECTORY/host/dandi"
+          chmod +x "$STUB_DIRECTORY/image/dandi" "$STUB_DIRECTORY/host/dandi"
+          touch "$CALLS_FILE_PATH"
+
+      - name: Render the capsules
+        run: |
+          python .github/end_to_end/lfp/render_capsule.py --capsule "$CAPSULE" \
+            --image "$LOCAL_IMAGE" --image-file "$IMAGE_FILE_PATH" \
+            --blob "$BLOB_DIRECTORY/$CONTENT_ID" --done-tracker "$DONE_TRACKER_FILE_PATH"
+          python .github/end_to_end/lfp/render_capsule.py --capsule "$MISSING_IMAGE_CAPSULE" \
+            --image "$MISSING_IMAGE" --image-file "$E2E_ROOT/work/apptainer_cache/missing.sif" \
+            --blob "$BLOB_DIRECTORY/$CONTENT_ID" --done-tracker "$DONE_TRACKER_FILE_PATH"
+
+      - name: Run the capsule
+        env:
+          DANDI_API_KEY: end-to-end-placeholder
+        run: |
+          export APPTAINERENV_PREPEND_PATH="$STUB_DIRECTORY/image"
+          export PATH="$STUB_DIRECTORY/host:$PATH"
+          START=$(date +%s)
+          set +e
+          bash "$CAPSULE/code/submit.sh" 2>&1 | tee "$CAPSULE/logs/job-end-to-end_slurm.log"
+          STATUS=${PIPESTATUS[0]}
+          echo $(( $(date +%s) - START )) > "$MEASUREMENTS/capsule_seconds"
+          exit "$STATUS"
+
+      - name: Check the capsule's outputs
+        if: ${{ !cancelled() }}
+        run: |
+          apptainer exec --cleanenv --bind /orcd/data/dandi/001:/orcd/data/dandi/001 "$IMAGE_FILE_PATH" \
+            python .github/end_to_end/lfp/check_lfp_outputs.py --input "$BLOB_DIRECTORY/$CONTENT_ID" --capsule "$CAPSULE"
+
+      - name: Check the capsule was uploaded from the image and recorded as done
+        if: ${{ !cancelled() }}
+        run: |
+          cat "$CALLS_FILE_PATH"
+          EXPECTED="image: dandi upload --allow-any-path --validation skip from $CAPSULE with token end-to-end-placeholder"
+          grep -qxF "$EXPECTED" "$CALLS_FILE_PATH" || { echo "::error::The capsule was not uploaded with the image's DANDI CLI."; exit 1; }
+          if grep -q '^host:' "$CALLS_FILE_PATH"; then
+            echo "::error::A capsule with its image in place fell back to the DANDI CLI of the job's environment."
+            exit 1
+          fi
+          grep -qxF "$(basename "$CAPSULE")" "$DONE_TRACKER_FILE_PATH" || { echo "::error::The capsule was not recorded as done."; exit 1; }
+
+      # The image tag does not exist, so the pull fails. The capsule must still upload its logs,
+      # or it would read as stalled on the archive rather than failed.
+      - name: Run a capsule whose image cannot be pulled
+        if: ${{ !cancelled() }}
+        env:
+          DANDI_API_KEY: end-to-end-placeholder
+        run: |
+          export PATH="$STUB_DIRECTORY/host:$PATH"
+          : > "$CALLS_FILE_PATH"
+          set +e
+          bash "$MISSING_IMAGE_CAPSULE/code/submit.sh" 2>&1 | tee "$MISSING_IMAGE_CAPSULE/logs/job-end-to-end_slurm.log"
+          STATUS=${PIPESTATUS[0]}
+          set -e
+          cat "$CALLS_FILE_PATH"
+          if [ "$STATUS" -eq 0 ]; then
+            echo "::error::A capsule whose image could not be pulled exited successfully."
+            exit 1
+          fi
+          EXPECTED="host: dandi upload --allow-any-path --validation skip from $MISSING_IMAGE_CAPSULE with token end-to-end-placeholder"
+          grep -qxF "$EXPECTED" "$CALLS_FILE_PATH" || { echo "::error::The capsule did not upload its logs."; exit 1; }
+          if [ -e "$MISSING_IMAGE_CAPSULE/derivatives" ]; then
+            echo "::error::The failed capsule left a derivatives/ folder, which marks a capsule successful."
+            exit 1
+          fi
+          if grep -qxF "$(basename "$MISSING_IMAGE_CAPSULE")" "$DONE_TRACKER_FILE_PATH"; then
+            echo "::error::The failed capsule was recorded as done."
+            exit 1
+          fi
+          echo "The capsule failed with status $STATUS and uploaded its logs."
+
+      - name: Summarize the measurements
+        if: ${{ always() }}
+        run: |
+          {
+            echo "### LFP capsule measurements"
+            echo ""
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Asset size | $(stat -c %s "$BLOB_DIRECTORY/$CONTENT_ID" 2>/dev/null | awk '{ printf "%.2f GiB", $1 / 1073741824 }') |"
+            echo "| Asset download | $(cat "$MEASUREMENTS/download_seconds" 2>/dev/null) s |"
+            echo "| Image conversion | $(cat "$MEASUREMENTS/convert_seconds" 2>/dev/null) s |"
+            echo "| Image file | $(stat -c %s "$IMAGE_FILE_PATH" 2>/dev/null | awk '{ printf "%.2f GiB", $1 / 1073741824 }') |"
+            echo "| Capsule run | $(cat "$MEASUREMENTS/capsule_seconds" 2>/dev/null) s |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the capsules' logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lfp-end-to-end-logs
+          path: |
+            ${{ env.CAPSULE }}/logs/
+            ${{ env.CAPSULE }}/code/submit.sh
+            ${{ env.MISSING_IMAGE_CAPSULE }}/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Capsules on the cluster pull the image tagged with the version that prepared them. This catches
+  # a version on main whose image was never published, which is what stalled every LFP capsule
+  # through November 2026.
+  published-image:
+    name: Published image for main's version
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Check the registry for main's version
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          TOKEN=$(curl --fail --silent "https://ghcr.io/token?scope=repository:dandi-compute/dandi-compute-lfp:pull" | jq -r .token)
+          TAGS=$(curl --fail --silent -H "Authorization: Bearer $TOKEN" "https://ghcr.io/v2/dandi-compute/dandi-compute-lfp/tags/list?n=10000")
+          if ! echo "$TAGS" | jq -e --arg tag "v$VERSION" '.tags | index($tag)' > /dev/null; then
+            echo "::error::ghcr.io/dandi-compute/dandi-compute-lfp:v$VERSION is not published, so LFP capsules of v$VERSION cannot start."
+            exit 1
+          fi
+          echo "ghcr.io/dandi-compute/dandi-compute-lfp:v$VERSION is published."

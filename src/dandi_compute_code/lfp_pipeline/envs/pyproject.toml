@@ -6,7 +6,10 @@ requires-python = ">=3.10"
 # Installed into the pipeline container by containers/lfp.Dockerfile. Kept
 # separate from the base package so that `import dandi_compute_code` stays light.
 dependencies = [
-    "spikeinterface",
+    # 0.105 is the first release the pipeline has been run end to end against.
+    "spikeinterface>=0.105",
+    # Bad channel detection, filtering and resampling import scipy, which spikeinterface does not require.
+    "scipy",
     "neuroconv",
     # neuroconv reads `zarr.codec_registry`, which zarr 3 removed. Without this, pip takes the newest
     # zarr and backtracks to a neuroconv old enough not to forbid it, which then fails on import.

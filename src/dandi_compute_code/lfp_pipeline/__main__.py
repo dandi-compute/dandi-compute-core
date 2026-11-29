@@ -22,7 +22,7 @@ def main() -> None:
     arguments = _build_parser().parse_args()
 
     parameters = load_lfp_parameters(arguments.params)
-    recording = spikeinterface.extractors.NwbRecordingExtractor(file_path=arguments.input)
+    recording = spikeinterface.extractors.read_nwb_recording(file_path=arguments.input)
     with pynwb.NWBHDF5IO(path=arguments.input, mode="r") as io:
         source_nwbfile = io.read()
         session_description = source_nwbfile.session_description or "LFP derivative"

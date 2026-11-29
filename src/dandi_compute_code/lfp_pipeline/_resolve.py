@@ -25,6 +25,9 @@ def resolve_filter_kwargs(parameters: dict, /) -> dict:
         "filter_order": parameters["filter_order"],
         "ftype": parameters["filter_family"],
         "direction": _DIRECTION_TO_SPIKEINTERFACE[parameters["filter_direction"]],
+        # LFP bands start below the 2 Hz that spikeinterface accepts by default. Its automatic margin
+        # already widens each chunk's padding to suit the cutoff, which is what the check guards.
+        "ignore_low_freq_error": True,
     }
     return filter_kwargs
 
