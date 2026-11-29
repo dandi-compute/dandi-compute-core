@@ -128,7 +128,7 @@ When Nextflow finishes, the script moves the results out of `intermediate/` into
 
 Each LFP capsule's `submit.sh` runs `python -m dandi_compute_code.lfp_pipeline` inside the `dandi-compute-lfp` image with `apptainer exec`. `duct` runs inside the container around it to record resource usage into `logs/`. The closing `dandi upload` runs from the image too. LFP capsules load only the `apptainer` module and use no conda environment. The upload token reaches the container as `APPTAINERENV_DANDI_API_KEY`, since `--cleanenv` keeps the rest of the job's environment out. The container image tag is the version of this package that prepared the capsule. The image is kept in `work/apptainer_cache/` under the name Nextflow gives the AIND images there. The first capsule of a version that finds it missing pulls it, and every later one reuses it. Both blob partitions are bound into the container, since the input blob is outside the capsule. The output goes to `derivatives/nwb/`.
 
-The script uploads the capsule from a trap on exit, so it is uploaded however the script ends. A failure in any step, including loading the module, still puts the capsule's logs on the archive. The one exception is a capsule whose image could not be pulled. The DANDI CLI comes from the image, so that capsule cannot upload, and only its SLURM log on the cluster records the failure. The capsule then reads as `failed` rather than `stalled`. A run that SLURM stops with TERM is treated the same way. Any partial output is removed before a failed capsule is uploaded, since a file under `derivatives/` marks a capsule successful.
+The script uploads the capsule from a trap on exit, so it is uploaded however the script ends. A failure in any step, including loading the module, still puts the capsule's logs on the archive, so the capsule reads as `failed` rather than `stalled`. The upload runs from the image when it is in place. A capsule whose image could not be pulled uploads with the DANDI CLI of the job's own environment instead, which is the one the array task uses to fetch the capsule. Only a job with no DANDI CLI on its `PATH` at all leaves its failure on the cluster alone. A run that SLURM stops with TERM is treated the same way. Any partial output is removed before a failed capsule is uploaded, since a file under `derivatives/` marks a capsule successful.
 
 ## The LFP container
 
@@ -138,9 +138,9 @@ The script uploads the capsule from a trap on exit, so it is uploaded however th
 | Dockerfile | `src/dandi_compute_code/lfp_pipeline/containers/lfp.Dockerfile` |
 | Base | `neurodebian:trixie` |
 | Contents | This package plus `src/dandi_compute_code/lfp_pipeline/envs`, in a virtual environment at `/opt/venv`. That includes the DANDI CLI and con-duct, which the submission script also runs from the image. |
-| Built by | The manually dispatched `Build and upload LFP container image` workflow. It tags the image `latest`, the commit SHA and `v{version}` from `pyproject.toml`. |
+| Built by | The `Build and upload LFP container image` workflow, on every push to `main` that touches `src/` or `pyproject.toml`. It can also be dispatched by hand. A build on `main` tags the image `latest`, the commit SHA and `v{version}` from `pyproject.toml`. A build on any other branch is tagged only with its commit SHA. |
 
-Since the image tag follows the package version, the container has to be rebuilt and pushed for each release that LFP capsules will be prepared against.
+Since the image tag follows the package version, every version merged to `main` gets its own image. Each such push bumps the version, so no capsule is prepared against a version without one. Capsules prepared in the few minutes before the build finishes fail to pull the image, and they upload their logs and read as `failed`.
 
 ## Reading input data
 

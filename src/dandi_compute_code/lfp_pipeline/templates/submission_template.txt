@@ -23,8 +23,9 @@ run_in_image() {
 }
 
 # The capsule is uploaded however this script ends. A failure at any step, setup included, then
-# leaves the capsule's logs on the archive, so it reads as failed rather than stalled. Only a capsule
-# whose image could not be pulled cannot be uploaded, since the DANDI CLI is in the image. Any file
+# leaves the capsule's logs on the archive, so it reads as failed rather than stalled. The upload runs
+# from the image when it is in place. A capsule whose image could not be pulled falls back to the
+# DANDI CLI of the job's own environment, which the array task uses to fetch the capsule. Any file
 # under the capsule's derivatives/ marks it successful, so a failed run's partial output is removed
 # first. The upload carries on through a second TERM, which the array task passes on as well.
 upload_capsule() {
@@ -40,8 +41,12 @@ upload_capsule() {
     if [ -f "$IMAGE_FILE_PATH" ]; then
         cd "{{ dataset_directory }}" && run_in_image dandi upload --allow-any-path --validation skip
         upload_status=$?
+    elif command -v dandi > /dev/null; then
+        echo "=== The image is not at ${IMAGE_FILE_PATH}; uploading with the DANDI CLI of the job's environment ==="
+        cd "{{ dataset_directory }}" && dandi upload --allow-any-path --validation skip
+        upload_status=$?
     else
-        echo "=== The image is not at ${IMAGE_FILE_PATH}, so the capsule cannot be uploaded ==="
+        echo "=== The image is not at ${IMAGE_FILE_PATH} and no DANDI CLI is on PATH, so the capsule cannot be uploaded ==="
     fi
     if [ "$run_status" -ne 0 ]; then
         exit "$run_status"
@@ -71,6 +76,7 @@ if [ ! -f "$IMAGE_FILE_PATH" ]; then
     PARTIAL_IMAGE_FILE_PATH="${IMAGE_FILE_PATH}.partial-${SLURM_JOB_ID:-$$}"
     if ! apptainer pull --disable-cache "$PARTIAL_IMAGE_FILE_PATH" "docker://{{ container_image }}"; then
         rm -f "$PARTIAL_IMAGE_FILE_PATH"
+        echo "=== Unable to pull {{ container_image }}. Is that tag published to the registry? ==="
         exit 1
     fi
     mv -f "$PARTIAL_IMAGE_FILE_PATH" "$IMAGE_FILE_PATH"
