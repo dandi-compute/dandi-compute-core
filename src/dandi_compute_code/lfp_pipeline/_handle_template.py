@@ -27,8 +27,9 @@ def generate_lfp_submission_script(
     with duct inside the container recording resource usage. It is intentionally
     much simpler than the AIND ephys submission script. Every step runs from the
     image, the upload included, so nothing depends on an environment on the
-    cluster. Whichever way the script ends, it uploads the capsule once the image
-    is in place, so a failed capsule has its logs on the archive.
+    cluster. Whichever way the script ends, it uploads the capsule, so a failed
+    capsule has its logs on the archive. When the image could not be pulled, the
+    upload falls back to the DANDI CLI of the job's own environment.
 
     Parameters
     ----------

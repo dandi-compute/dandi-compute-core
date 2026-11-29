@@ -313,14 +313,32 @@ def test_failure_with_the_image_cached_still_uploads_the_logs(
 
 @_requires_bash
 @pytest.mark.ai_generated
-def test_failed_image_pull_leaves_no_partial_image_and_skips_the_upload(capsule: _Capsule) -> None:
+def test_failed_image_pull_uploads_the_logs_with_the_dandi_cli_of_the_job(capsule: _Capsule) -> None:
     result = capsule.run(STUB_PULL_STATUS="4")
 
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "so the capsule cannot be uploaded" in result.stdout
-    assert [call for call in capsule.calls() if call.startswith("dandi")] == []
+    assert f"Unable to pull {_CONTAINER_IMAGE}" in result.stdout
+    assert "uploading with the DANDI CLI of the job's environment" in result.stdout
+    assert [call for call in capsule.calls() if call.startswith("apptainer exec")] == []
+    assert capsule.calls()[-1] == capsule.upload_call()
     assert capsule.image_file_path.exists() is False
     assert list(capsule.image_file_path.parent.glob("*.partial-*")) == []
+    assert capsule.done_tracker_file_path.exists() is False
+
+
+@_requires_bash
+@pytest.mark.ai_generated
+def test_failed_image_pull_without_a_dandi_cli_skips_the_upload(capsule: _Capsule, tmp_path: pathlib.Path) -> None:
+    (tmp_path / "bin" / "dandi").unlink()
+    system_path = os.pathsep.join(["/usr/bin", "/bin"])
+    if shutil.which("dandi", path=system_path) is not None:
+        pytest.skip("A DANDI CLI is installed system-wide.")
+
+    result = capsule.run(STUB_PULL_STATUS="4", PATH=f"{tmp_path / 'bin'}{os.pathsep}{system_path}")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "no DANDI CLI is on PATH, so the capsule cannot be uploaded" in result.stdout
+    assert [call for call in capsule.calls() if call.startswith("dandi")] == []
     assert capsule.done_tracker_file_path.exists() is False
 
 
