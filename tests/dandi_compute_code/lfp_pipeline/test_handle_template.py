@@ -28,7 +28,8 @@ module() {
 """
 # The apptainer stub runs the command it is given, as `apptainer exec` would inside the image. With
 # --cleanenv only the stubs' own settings, PATH and HOME get through, plus the APPTAINERENV_ variables
-# under their unprefixed names.
+# under their unprefixed names. The dandi stub refuses --allow-any-path without DANDI_DEVEL, as the
+# real DANDI CLI does, and can be told to fail only inside the image.
 _STUB_EXECUTABLES = {
     "apptainer": """#!/bin/bash
 echo "apptainer $*" >> "$STUB_CALLS"
@@ -53,16 +54,21 @@ if [ -n "$clean" ]; then
     while IFS= read -r line; do
         kept+=("$line")
     done < <(env | grep '^STUB_')
-    if [ -n "${APPTAINERENV_DANDI_API_KEY:-}" ]; then
-        kept+=(DANDI_API_KEY="$APPTAINERENV_DANDI_API_KEY")
-    fi
-    exec env -i "${kept[@]}" "$@"
+    while IFS= read -r line; do
+        kept+=("${line#APPTAINERENV_}")
+    done < <(env | grep '^APPTAINERENV_')
+    exec env -i STUB_IN_IMAGE=1 "${kept[@]}" "$@"
 fi
-exec "$@"
+exec env STUB_IN_IMAGE=1 "$@"
 """,
     "duct": """#!/bin/bash
 echo "duct $*" >> "$STUB_CALLS"
-shift 2
+while [ "${1#--}" != "$1" ]; do
+    case "$1" in
+        --clobber) shift ;;
+        *) shift 2 ;;
+    esac
+done
 exec "$@"
 """,
     "python": """#!/bin/bash
@@ -83,6 +89,13 @@ exit "${STUB_RUN_STATUS:-0}"
 """,
     "dandi": """#!/bin/bash
 echo "dandi $* from $PWD with token ${DANDI_API_KEY:-none}" >> "$STUB_CALLS"
+if [[ " $* " == *" --allow-any-path "* ]] && [ -z "${DANDI_DEVEL:-}" ]; then
+    echo "Error: No such option '--allow-any-path'." >&2
+    exit 2
+fi
+if [ -n "${STUB_IN_IMAGE:-}" ] && [ -n "${STUB_IMAGE_UPLOAD_STATUS:-}" ]; then
+    exit "$STUB_IMAGE_UPLOAD_STATUS"
+fi
 exit "${STUB_UPLOAD_STATUS:-0}"
 """,
 }
@@ -216,7 +229,8 @@ def test_rendered_script_runs_every_step_from_the_image(tmp_path) -> None:
     assert "conda" not in script
     assert "miniforge" not in script
     assert "module load apptainer" in script
-    assert 'duct --output-prefix "/dataset/logs/duct_"' in script
+    assert 'duct --fail-time 0 --clobber --output-prefix "/dataset/logs/duct_"' in script
+    assert "export APPTAINERENV_DANDI_DEVEL=1" in script
     assert f'apptainer pull --disable-cache "$PARTIAL_IMAGE_FILE_PATH" "docker://{_CONTAINER_IMAGE}"' in script
     assert 'IMAGE_FILE_PATH="/work/apptainer_cache/image.img"' in script
     assert 'BIND_PATHS="/orcd/data/dandi/001:/orcd/data/dandi/001,/orcd/data/dandi/002:/orcd/data/dandi/002"' in script
@@ -238,7 +252,8 @@ def test_rendered_script_uploads_from_an_exit_trap_set_before_any_setup(tmp_path
     script = _render(tmp_path)
 
     assert script.index("trap upload_capsule EXIT") < script.index(f"source {_MODULES_INIT_FILE_PATH}")
-    assert 'cd "/dataset" && run_in_image dandi upload --allow-any-path --validation skip' in script
+    assert "run_in_image dandi upload --allow-any-path --validation skip" in script
+    assert "DANDI_DEVEL=1 dandi upload --allow-any-path --validation skip" in script
     assert f'echo "{_TEMP_NAME}" >> /processing/done.txt' in script
 
 
@@ -260,7 +275,9 @@ def test_successful_run_keeps_its_output_and_uploads_the_capsule(capsule: _Capsu
         f"python -m dandi_compute_code.lfp_pipeline --input {tmp_path / 'blob'} "
         f"--output {capsule.output_nwb_file_path} --params default"
     )
-    duct_call = f"duct --output-prefix {capsule.dataset_directory / 'logs'}/duct_ {pipeline_call}"
+    duct_call = (
+        f"duct --fail-time 0 --clobber --output-prefix {capsule.dataset_directory / 'logs'}/duct_ {pipeline_call}"
+    )
     upload_call = "dandi upload --allow-any-path --validation skip"
     expected_calls = [
         "module load apptainer",
@@ -318,7 +335,7 @@ def test_failed_image_pull_uploads_the_logs_with_the_dandi_cli_of_the_job(capsul
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert f"Unable to pull {_CONTAINER_IMAGE}" in result.stdout
-    assert "uploading with the DANDI CLI of the job's environment" in result.stdout
+    assert "Uploading with the DANDI CLI of the job's environment" in result.stdout
     assert [call for call in capsule.calls() if call.startswith("apptainer exec")] == []
     assert capsule.calls()[-1] == capsule.upload_call()
     assert capsule.image_file_path.exists() is False
@@ -337,9 +354,30 @@ def test_failed_image_pull_without_a_dandi_cli_skips_the_upload(capsule: _Capsul
     result = capsule.run(STUB_PULL_STATUS="4", PATH=f"{tmp_path / 'bin'}{os.pathsep}{system_path}")
 
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "no DANDI CLI is on PATH, so the capsule cannot be uploaded" in result.stdout
+    assert "No DANDI CLI is on PATH, so the capsule cannot be uploaded" in result.stdout
     assert [call for call in capsule.calls() if call.startswith("dandi")] == []
     assert capsule.done_tracker_file_path.exists() is False
+
+
+@_requires_bash
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    "stub_settings",
+    [pytest.param({}, id="success"), pytest.param({"STUB_RUN_STATUS": "3"}, id="failure")],
+)
+def test_failed_upload_from_the_image_falls_back_to_the_dandi_cli_of_the_job(
+    capsule: _Capsule, stub_settings: dict[str, str]
+) -> None:
+    capsule.image_file_path.parent.mkdir(parents=True)
+    capsule.image_file_path.write_text("cached\n")
+
+    result = capsule.run(STUB_IMAGE_UPLOAD_STATUS="2", **stub_settings)
+
+    expected_status = int(stub_settings.get("STUB_RUN_STATUS", "0"))
+    assert result.returncode == expected_status, result.stdout + result.stderr
+    assert "The upload from the image ended with status 2" in result.stdout
+    assert capsule.calls()[-2:] == [capsule.upload_call(), capsule.upload_call()]
+    assert capsule.done_tracker_file_path.exists() is (expected_status == 0)
 
 
 @_requires_bash

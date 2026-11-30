@@ -102,19 +102,20 @@ jobs:
           echo $(( $(date +%s) - START )) > "$MEASUREMENTS/download_seconds"
           ls -l "$BLOB_DIRECTORY"
 
-      # Nothing is uploaded to the archive. The stub inside the image records the upload and checks
-      # that the image's own DANDI CLI runs. The stub on the host stands in for the CLI of the job's
-      # environment, which a capsule whose image could not be pulled falls back to.
+      # Nothing is uploaded to the archive. The stub inside the image records the upload and has the
+      # image's own DANDI CLI parse the same options, which it only accepts with DANDI_DEVEL set. The
+      # stub on the host stands in for the CLI of the job's environment, which the capsule falls back
+      # to when its image could not be pulled or could not upload.
       - name: Stand in for the archive
         run: |
           cat > "$STUB_DIRECTORY/image/dandi" <<'EOF'
           #!/bin/sh
           echo "image: dandi $* from $PWD with token ${DANDI_API_KEY:-none}" >> "$CALLS_FILE_PATH"
-          /opt/venv/bin/dandi --version >> "$CALLS_FILE_PATH"
+          /opt/venv/bin/dandi "$@" --help > /dev/null
           EOF
           cat > "$STUB_DIRECTORY/host/dandi" <<'EOF'
           #!/bin/sh
-          echo "host: dandi $* from $PWD with token ${DANDI_API_KEY:-none}" >> "$CALLS_FILE_PATH"
+          echo "host: dandi $* from $PWD with token ${DANDI_API_KEY:-none} devel ${DANDI_DEVEL:-unset}" >> "$CALLS_FILE_PATH"
           EOF
           sed -i "s#\$CALLS_FILE_PATH#$CALLS_FILE_PATH#" "$STUB_DIRECTORY/image/dandi" "$STUB_DIRECTORY/host/dandi"
           chmod +x "$STUB_DIRECTORY/image/dandi" "$STUB_DIRECTORY/host/dandi"
@@ -178,7 +179,7 @@ jobs:
             echo "::error::A capsule whose image could not be pulled exited successfully."
             exit 1
           fi
-          EXPECTED="host: dandi upload --allow-any-path --validation skip from $MISSING_IMAGE_CAPSULE with token end-to-end-placeholder"
+          EXPECTED="host: dandi upload --allow-any-path --validation skip from $MISSING_IMAGE_CAPSULE with token end-to-end-placeholder devel 1"
           grep -qxF "$EXPECTED" "$CALLS_FILE_PATH" || { echo "::error::The capsule did not upload its logs."; exit 1; }
           if [ -e "$MISSING_IMAGE_CAPSULE/derivatives" ]; then
             echo "::error::The failed capsule left a derivatives/ folder, which marks a capsule successful."

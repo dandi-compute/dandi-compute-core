@@ -23,6 +23,12 @@ class _FakeRecording:
         self.channel_ids = numpy.asarray([0, 1, 2, 3])
         self._events = events
 
+    def has_probe(self):
+        return True
+
+    def has_scaleable_traces(self):
+        return True
+
     def remove_channels(self, bad_channel_ids):
         self._events.append(("remove_channels", list(bad_channel_ids)))
         return self

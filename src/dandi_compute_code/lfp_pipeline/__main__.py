@@ -1,9 +1,10 @@
 import argparse
+import logging
 
 import pynwb
-import spikeinterface.extractors
 
 from ._load_parameters import load_lfp_parameters
+from ._read_recording import read_source_recording, select_electrical_series_path
 from ._write_nwb import run_lfp_pipeline
 
 
@@ -20,14 +21,18 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     arguments = _build_parser().parse_args()
+    # The pipeline's own messages, such as a skipped step, belong in the capsule's log.
+    logging.basicConfig(format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    logging.getLogger("dandi_compute_code").setLevel(logging.INFO)
 
     parameters = load_lfp_parameters(arguments.params)
-    recording = spikeinterface.extractors.read_nwb_recording(file_path=arguments.input)
     with pynwb.NWBHDF5IO(path=arguments.input, mode="r") as io:
         source_nwbfile = io.read()
         session_description = source_nwbfile.session_description or "LFP derivative"
         identifier = source_nwbfile.identifier
         session_start_time = source_nwbfile.session_start_time
+        electrical_series_path = select_electrical_series_path(source_nwbfile)
+    recording = read_source_recording(file_path=arguments.input, electrical_series_path=electrical_series_path)
 
     nwbfile = pynwb.NWBFile(
         session_description=session_description,
