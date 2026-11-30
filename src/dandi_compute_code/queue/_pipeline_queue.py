@@ -35,6 +35,7 @@ from typing import ClassVar, Literal
 
 import beartype
 
+from ._capsule_archive_error import CapsuleArchiveError
 from ._capsule_params import read_capsule_params
 from ._capsule_resources import read_capsule_resources
 from ._dispatch import DispatchResult, _partition_by_params, dispatch_pipeline_jobs
@@ -748,9 +749,12 @@ class PipelineQueue:
             together with either of the others, if *job_ids* is empty or holds a blank ID, or
             if any of *job_ids* is not in the queue.
         RuntimeError
-            If ``DANDI_API_KEY`` is unset or blank, or if archiving any
-            individual capsule fails (see :func:`move_job_capsule`). A failure
-            leaves entries processed so far archived and stops before the rest.
+            If ``DANDI_API_KEY`` is unset or blank.
+        CapsuleArchiveError
+            If any individual capsule could not be moved (see :func:`move_job_capsule`). A
+            failure is logged and the remaining capsules are still tried. The error is raised
+            once all of them have been, and lists what was archived and what failed. The source
+            of a failed move is never deleted, and calling this again completes it.
         """
         if job_ids is not None and (status is not None or pipeline is not None):
             message = "Select the capsules to archive by `job_ids`, or by `status` and `pipeline`, not both."
@@ -785,18 +789,27 @@ class PipelineQueue:
         if not entries:
             return archived
 
+        failures: dict[str, str] = {}
         asset_paths = set(load_assets_jsonld_metadata(dandiset_id=dandiset_id).path_to_asset_metadata)
         for entry in entries:
-            capsule_path = entry.resolve_capsule_path(asset_paths)
-            move_job_capsule(
-                capsule_path=capsule_path,
-                source_dandiset_id=dandiset_id,
-                target_dandiset_id=archive_dandiset_id,
-                base_directory=base_directory,
-                test=test,
-            )
+            capsule_path = entry.job.job_id
+            try:
+                capsule_path = entry.resolve_capsule_path(asset_paths)
+                move_job_capsule(
+                    capsule_path=capsule_path,
+                    source_dandiset_id=dandiset_id,
+                    target_dandiset_id=archive_dandiset_id,
+                    base_directory=base_directory,
+                    test=test,
+                )
+            except Exception as exception:
+                _log.exception("Could not archive capsule %s; continuing with the rest", capsule_path)
+                failures[capsule_path] = str(exception)
+                continue
             archived.append(capsule_path)
 
+        if failures:
+            raise CapsuleArchiveError(archived=archived, failures=failures)
         return archived
 
     @classmethod

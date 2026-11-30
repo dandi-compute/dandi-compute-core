@@ -7,7 +7,7 @@ import pytest
 
 from dandi_compute_code.dandiset import AssetMetadata, AssetsJsonldMetadata
 from dandi_compute_code.dandiset._globals import _FAILED_RUNS_ARCHIVE_DANDISET_ID, _JOB_CAPSULES_DANDISET_ID
-from dandi_compute_code.queue import PipelineQueue
+from dandi_compute_code.queue import CapsuleArchiveError, PipelineQueue
 
 #: For each archivable status, two distinct example entries (by within_dandiset_path)
 #: that qualify for that status in the committed example queue.
@@ -299,3 +299,57 @@ def test_archive_capsules_rejects_invalid_job_ids_selection(
             example_pipeline_queue.archive_capsules(**arguments)
 
     mock_move.assert_not_called()
+
+
+@pytest.mark.ai_generated
+def test_archive_capsules_continues_past_a_failed_move(
+    example_pipeline_queue: PipelineQueue, base_directory: pathlib.Path, dandi_api_key: None
+) -> None:
+    """A capsule that fails to move is reported at the end, after every other capsule has still been moved."""
+    entries = [example_pipeline_queue.entry_for(**selector) for selector in _STATUS_EXAMPLE_SELECTORS["failed"]]
+    entries += [example_pipeline_queue.entry_for(**selector) for selector in _STATUS_EXAMPLE_SELECTORS["stalled"]]
+    capsule_paths = [entry.capsule_path() for entry in entries]
+    failing_path = capsule_paths[1]
+    metadata = _metadata_with_capsules_at(*capsule_paths)
+
+    def _move(*, capsule_path: str, **kwargs: object) -> None:
+        if capsule_path == failing_path:
+            message = "dandi upload failed"
+            raise RuntimeError(message)
+
+    with (
+        mock.patch("dandi_compute_code.queue._pipeline_queue.move_job_capsule", side_effect=_move) as mock_move,
+        mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata", return_value=metadata),
+    ):
+        with pytest.raises(CapsuleArchiveError) as exception_info:
+            PipelineQueue(entries=entries).archive_capsules(status="failed", base_directory=base_directory)
+
+    assert [call.kwargs["capsule_path"] for call in mock_move.call_args_list] == capsule_paths[:2]
+    assert exception_info.value.archived == [capsule_paths[0]]
+    assert exception_info.value.failures == {failing_path: "dandi upload failed"}
+    assert failing_path in str(exception_info.value)
+
+
+@pytest.mark.ai_generated
+def test_archive_capsules_moves_the_rest_after_a_failure_among_job_ids(
+    example_pipeline_queue: PipelineQueue, base_directory: pathlib.Path, dandi_api_key: None
+) -> None:
+    """A failure in the middle of a --job list still leaves every later capsule tried and moved."""
+    job_ids = ["job-240101aa000a", "job-240101aa0002"]
+    entries = [next(entry for entry in example_pipeline_queue if entry.job.job_id == job_id) for job_id in job_ids]
+    capsule_paths = [entry.capsule_path() for entry in entries]
+    metadata = _metadata_with_capsules_at(*capsule_paths)
+
+    with (
+        mock.patch(
+            "dandi_compute_code.queue._pipeline_queue.move_job_capsule",
+            side_effect=[RuntimeError("dandi upload failed"), None],
+        ) as mock_move,
+        mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata", return_value=metadata),
+    ):
+        with pytest.raises(CapsuleArchiveError) as exception_info:
+            example_pipeline_queue.archive_capsules(job_ids=job_ids, base_directory=base_directory)
+
+    assert mock_move.call_count == 2
+    assert exception_info.value.archived == [capsule_paths[1]]
+    assert list(exception_info.value.failures) == [capsule_paths[0]]
