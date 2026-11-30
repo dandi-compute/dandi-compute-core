@@ -31,11 +31,15 @@ enums:
 
       failed:
         description: >-
-          Logs exist without output. This covers both a run still in progress and a run
-          that failed, because nothing recorded about a capsule tells the two apart.
+          Logs exist without output, or output exists but the Nextflow trace shows a step
+          whose last attempt failed or was aborted. Logs without output cover both a run still
+          in progress and a run that failed, because nothing recorded about a capsule tells
+          the two apart.
 
       successful:
-        description: A derivatives directory exists.
+        description: >-
+          A derivatives directory exists, and no step's last attempt in the Nextflow trace
+          failed or was aborted.
 
       unknown:
         description: >-
@@ -135,6 +139,13 @@ classes:
         description: Where this capsule has reached in its lifecycle.
         range: JobStatus
         required: true
+
+      failure_step:
+        description: >-
+          The Nextflow process names, comma separated, of the steps whose last attempt failed
+          or was aborted in the capsule's `logs/trace.txt`. Null when no step failed, and
+          for a capsule with no readable trace, such as one that has not run.
+        required: false
 
       dataset_description_path:
         description: >-

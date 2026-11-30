@@ -75,11 +75,25 @@ DATA_PATH="$DATA_PATH" RESULTS_PATH="$RESULTS_PATH" NXF_APPTAINER_CACHEDIR="$NXF
     --job_dispatch_args "--nwb-files $NWB_FILE_PATH"{% endif %} &
 NEXTFLOW_PID=$!
 wait "$NEXTFLOW_PID"
+NEXTFLOW_EXIT_STATUS=$?
 trap - USR1 TERM
 
 echo "=== Directory tree of \$RESULTS_PATH after nextflow run ==="
 tree "$RESULTS_PATH" || find "$RESULTS_PATH" -print
 echo "=== End of directory tree ==="
+
+# A step that failed for good makes Nextflow exit non-zero, and whatever the other steps wrote
+# is partial. As when the run is stopped early, only the logs are uploaded, so the capsule reads
+# as failed. The Nextflow reports are kept with them, since the trace names the failed step.
+if [ "$NEXTFLOW_EXIT_STATUS" -ne 0 ]; then
+    echo "=== nextflow exited with status $NEXTFLOW_EXIT_STATUS; uploading logs without results ==="
+    if [ -d "$RESULTS_PATH/nextflow" ]; then mv "$RESULTS_PATH"/nextflow/* "$(dirname "$RESULTS_PATH")/logs/"; fi
+    if [ -f "$RESULTS_PATH/provenance.json" ]; then mv "$RESULTS_PATH/provenance.json" "$(dirname "$RESULTS_PATH")/logs/"; fi
+    rm -rf "$RESULTS_PATH"  # Partial results must not be uploaded as derivatives
+    cd "$(dirname "$RESULTS_PATH")"
+    dandi upload --validation skip
+    exit "$NEXTFLOW_EXIT_STATUS"
+fi
 
 # A folder a requeued run already moved is replaced, since `mv` would otherwise nest the new
 # one inside it. A step that failed or was skipped leaves its folder or file out, so each is
