@@ -12,7 +12,13 @@ from .._configure_logging import _configure_logging
 from ..aind_ephys_pipeline import prepare_aind_ephys_job, submit_job
 from ..dandiset._globals import _FAILED_RUNS_ARCHIVE_DANDISET_ID, _JOB_CAPSULES_DANDISET_ID
 from ..dandiset._job_id import _normalize_job_id
-from ..queue import TEST_QUEUE_CONTENT_ID, JobCapsule, PipelineQueue, clean_dispatch_directories
+from ..queue import (
+    TEST_QUEUE_CONTENT_ID,
+    CapsuleArchiveError,
+    JobCapsule,
+    PipelineQueue,
+    clean_dispatch_directories,
+)
 
 logging.basicConfig(level=logging.INFO)
 
@@ -847,24 +853,44 @@ def _archive_add_command(
         if unknown_job_ids:
             message = f"no job capsule in Dandiset {dandiset_id} has the job ID(s) {', '.join(unknown_job_ids)}."
             raise click.BadParameter(message, param_hint="'--job'")
-    archived = state.archive_capsules(
-        status=status,
-        pipeline=pipeline,
-        job_ids=requested_job_ids,
-        dandiset_id=dandiset_id,
-        archive_dandiset_id=archive_dandiset_id,
-        base_directory=base_directory,
-        test=test,
-    )
+    failures: dict[str, str] = {}
+    try:
+        archived = state.archive_capsules(
+            status=status,
+            pipeline=pipeline,
+            job_ids=requested_job_ids,
+            dandiset_id=dandiset_id,
+            archive_dandiset_id=archive_dandiset_id,
+            base_directory=base_directory,
+            test=test,
+        )
+    except CapsuleArchiveError as error:
+        archived = error.archived
+        failures = error.failures
 
+    description = " ".join(part for part in (status, pipeline, "job") if part is not None)
     if not silent:
-        description = " ".join(part for part in (status, pipeline, "job") if part is not None)
         if archived:
             _styled_echo(text=f"\nArchived {len(archived)} {description} capsule(s):", color="green")
             for capsule_path in archived:
                 _styled_echo(text=f"  {capsule_path}", color="green")
-        else:
+        elif not failures:
             _styled_echo(text=f"\nNo {description} capsules to archive.", color="yellow")
+
+    if failures:
+        lines = [f"\nFailed to archive {len(failures)} {description} capsule(s). Their sources were left in place:"]
+        for capsule_path, error_message in failures.items():
+            lines.append(f"  {capsule_path}")
+            lines.extend(f"    {line}" for line in error_message.splitlines())
+        failed_job_ids = ",".join(capsule_path.rsplit("/", maxsplit=1)[-1] for capsule_path in failures)
+        retry_command = f"dandicompute archive add --job {failed_job_ids}"
+        if dandiset_id != _JOB_CAPSULES_DANDISET_ID:
+            retry_command += f" --dandiset-id {dandiset_id}"
+        if archive_dandiset_id != _FAILED_RUNS_ARCHIVE_DANDISET_ID:
+            retry_command += f" --archive-dandiset-id {archive_dandiset_id}"
+        lines.append(f"Once the cause is fixed, retry them with `{retry_command}`. A half-moved capsule is completed.")
+        click.secho("\n".join(lines), fg="red", err=True)
+        raise SystemExit(1)
 
 
 # dandicompute archive delete [OPTIONS]

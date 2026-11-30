@@ -1,4 +1,5 @@
 from ._aind_ephys_pipeline_queue import AindEphysPipelineQueue
+from ._capsule_archive_error import CapsuleArchiveError
 from ._capsule_params import read_capsule_params
 from ._capsule_resources import CapsuleResources, read_capsule_resources
 from ._dispatch import DispatchedArray, DispatchResult, clean_dispatch_directories, dispatch_pipeline_jobs
@@ -12,6 +13,7 @@ __all__ = [
     "JOB_STATUSES",
     "TEST_QUEUE_CONTENT_ID",
     "AindEphysPipelineQueue",
+    "CapsuleArchiveError",
     "CapsuleResources",
     "DispatchConfig",
     "DispatchResult",
