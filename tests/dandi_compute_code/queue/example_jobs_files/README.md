@@ -14,6 +14,7 @@ After an intended change to a column description, regenerate them with `Pipeline
 
 The failed and successful capsules carry mock submission and completion times, so their `queue_wait_seconds` and `run_duration_seconds` are filled in. The stalled ones have a submission time only.
 `sub-successful` carries a `process_wall_time_seconds` of 215, the total of `../example_timeline_reports/two_steps.html`.
+The stalled capsules carry the `claim` of the array tasks that claimed them.
 Tests load the file through the fixtures in `../conftest.py` and select the entry they need by its `within_dandiset_path`, which is named to describe the scenario it covers.
 Rows that share a `within_dandiset_path` are told apart by their `config`.
 
