@@ -9,7 +9,7 @@ from click.testing import CliRunner
 
 from dandi_compute_code._cli import _dandicompute_group
 from dandi_compute_code.dandiset._globals import _FAILED_RUNS_ARCHIVE_DANDISET_ID, _JOB_CAPSULES_DANDISET_ID
-from dandi_compute_code.queue import PipelineQueue
+from dandi_compute_code.queue import CapsuleArchiveError, PipelineQueue
 
 _GROUP = "dandi_compute_code._cli._dandicompute_group"
 
@@ -326,3 +326,42 @@ def test_cli_archive_job_requires_credentials(
     assert result.exit_code != 0
     assert expected_message in result.output
     mock_from_dandi.assert_not_called()
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("archived", "expected_moved_message"),
+    [
+        pytest.param(["derivatives/moved/job-240101aa0001"], "Archived 1 failed job capsule(s)", id="some_moved"),
+        pytest.param([], None, id="none_moved"),
+    ],
+)
+def test_cli_archive_summarizes_moved_and_failed_capsules(
+    archived: list[str], expected_moved_message: str | None, base_directory: pathlib.Path
+) -> None:
+    """dandicompute archive add lists moved and failed capsules, with a retry command, and exits non-zero."""
+    runner = CliRunner()
+    failures = {
+        "derivatives/failed/job-260624041e54-2": "dandi upload failed\n  block0.nwb  ERROR",
+        "derivatives/failed/job-260625aabbcc": "dandi download failed",
+    }
+
+    with (
+        mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key", "DANDI_DEVEL": "1"}),
+        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
+    ):
+        mock_from_dandi.return_value.archive_capsules.side_effect = CapsuleArchiveError(
+            archived=archived, failures=failures
+        )
+        result = runner.invoke(
+            _dandicompute_group, ["archive", "add", "--status", "failed", "--base", str(base_directory)]
+        )
+
+    assert result.exit_code == 1
+    if expected_moved_message is not None:
+        assert expected_moved_message in result.output
+        assert archived[0] in result.output
+    assert "No failed job capsules to archive" not in result.output
+    assert "Failed to archive 2 failed job capsule(s)" in result.output
+    assert "block0.nwb  ERROR" in result.output
+    assert "dandicompute archive add --job job-260624041e54-2,job-260625aabbcc`" in result.output

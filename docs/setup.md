@@ -109,7 +109,9 @@ dandicompute archive add --job 260916a1b2c3                # one capsule, by job
 dandicompute archive add --job 260916a1b2c3,260917d4e5f6   # several, separated by commas
 ```
 
-The `job-` prefix of a job ID is optional, so `260916a1b2c3` and `job-260916a1b2c3` are the same capsule. Every job ID given to `--job` must name a capsule in `001697`, or nothing is archived. Archiving preserves each capsule's path exactly and deletes it from the source only after the upload to the archive succeeds. Once a failed capsule is archived, the next `jobs create` sees no capsule for that asset and forms a fresh one.
+The `job-` prefix of a job ID is optional, so `260916a1b2c3` and `job-260916a1b2c3` are the same capsule. Every job ID given to `--job` must name a capsule in `001697`, or nothing is archived. Archiving preserves each capsule's path exactly and deletes it from the source only after the upload to the archive succeeds. The upload skips NWB validation, as the capsule's own upload did, so partial outputs of a failed run are archived too.
+
+A capsule that fails to move is left in `001697` and the rest are still archived. The command then lists what moved and what failed, prints a `--job` command to retry the failures, and exits non-zero. A retry completes a capsule that an earlier attempt left half uploaded to the archive. Assets already there are skipped, the rest are uploaded, and only then is the source deleted. Once a failed capsule is archived, the next `jobs create` sees no capsule for that asset and forms a fresh one.
 
 To throw away capsules that were never claimed, for example after changing a parameter set, delete them instead of archiving:
 
