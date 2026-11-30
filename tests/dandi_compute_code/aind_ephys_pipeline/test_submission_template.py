@@ -346,29 +346,56 @@ _FAILING_NEXTFLOW_STUB = """#!/bin/bash
 mkdir -p "$RESULTS_PATH/nextflow" "$RESULTS_PATH/nwb" "$RESULTS_PATH/postprocessed" "$RESULTS_PATH/visualization"
 echo trace > "$RESULTS_PATH/nextflow/trace.txt"
 echo provenance > "$RESULTS_PATH/provenance.json"
+echo units > "$RESULTS_PATH/nwb/units.nwb"
 exit 1
 """
 
 
 @pytest.mark.ai_generated
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
-def test_submission_script_uploads_only_the_logs_when_nextflow_fails(capsule: dict[str, pathlib.Path]) -> None:
+def test_submission_script_keeps_partial_outputs_under_the_logs_when_nextflow_fails(
+    capsule: dict[str, pathlib.Path],
+) -> None:
     """
-    A run in which a step failed for good reads as failed, as one stopped early does.
+    A run in which a step failed for good reads as failed, with nothing under derivatives/.
 
-    The partial outputs of the steps that finished are not uploaded as derivatives. The Nextflow
-    reports and the run provenance are kept with the logs, since the trace names the failed step.
+    The Nextflow reports and the run provenance go into the logs, since the trace names the
+    failed step. The partial outputs of the steps that finished go into `logs/intermediate/` for
+    debugging, along with anything else left in the results directory.
     """
     completed = _run_to_completion(capsule=capsule, nextflow_stub=_FAILING_NEXTFLOW_STUB)
 
     assert completed.returncode == 1, completed.stdout + completed.stderr
+    logs = capsule["capsule"] / "logs"
     assert not (capsule["capsule"] / "derivatives").exists()
     assert not capsule["results"].exists()
-    assert (capsule["capsule"] / "logs" / "trace.txt").read_text() == "trace\n"
-    assert (capsule["capsule"] / "logs" / "provenance.json").read_text() == "provenance\n"
+    assert (logs / "trace.txt").read_text() == "trace\n"
+    assert (logs / "provenance.json").read_text() == "provenance\n"
+    assert _relative_files(logs / "intermediate") == {"nwb/units.nwb": "units\n", "partial_output.txt": "partial"}
+    assert sorted(path.name for path in (logs / "intermediate").iterdir()) == [
+        "nwb",
+        "partial_output.txt",
+        "postprocessed",
+        "visualization",
+    ]
     dandi_calls = (capsule["records"] / "dandi_calls").read_text().splitlines()
     assert dandi_calls == [f"{capsule['capsule']} upload --validation skip"]
     assert not capsule["done_tracker"].exists()
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_submission_script_replaces_partial_outputs_a_failed_requeued_run_left(
+    capsule: dict[str, pathlib.Path],
+) -> None:
+    """A second failed run replaces the first one's partial outputs rather than nesting inside them."""
+    first_run = _run_to_completion(capsule=capsule, nextflow_stub=_FAILING_NEXTFLOW_STUB)
+    capsule["results"].mkdir()
+    second_run = _run_to_completion(capsule=capsule, nextflow_stub=_FAILING_NEXTFLOW_STUB)
+
+    assert (first_run.returncode, second_run.returncode) == (1, 1)
+    intermediate = capsule["capsule"] / "logs" / "intermediate"
+    assert sorted(path.name for path in intermediate.iterdir()) == ["nwb", "postprocessed", "visualization"]
 
 
 @pytest.mark.ai_generated

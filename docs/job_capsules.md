@@ -44,7 +44,7 @@ The `dandisets-{first 3 digits}` level keeps any one directory from holding thou
 | `code/{config}.config` | The registered Nextflow config | Not used |
 | `code/main_multi_backend.nf` or `code/main.nf` | Copy of the pipeline entry point at the capsule's release (`main.nf` from v1.5.0) | Not used |
 | `code/process_versions.env` | Copy of the pipeline's pinned step versions (`capsule_versions.env` before release 1.4.1) | Not used |
-| `logs/` | `nextflow.log`, `job-{id}_slurm.log`, Nextflow reports such as `timeline.html`, and from v1.5.0 the pipeline's `provenance.json` | `duct_*` resource usage, `job-{id}_slurm.log` |
+| `logs/` | `nextflow.log`, `job-{id}_slurm.log`, Nextflow reports such as `timeline.html`, and from v1.5.0 the pipeline's `provenance.json`. After a failed run, its partial outputs under `logs/intermediate/` | `duct_*` resource usage, `job-{id}_slurm.log` |
 | outputs | `derivatives/nwb/`, `derivatives/postprocessed/`, and `derivatives/visualization/`. The last holds the pipeline's `visualization/{recording}/` folders, `quality_control.json`, `visualization_output.json` and the `quality_control/{recording}/` plots, each tree kept whole | `derivatives/nwb/{asset}_desc-lfp` |
 
 ## The job ID
@@ -126,7 +126,7 @@ stateDiagram-v2
 |---|---|---|
 | `pending` | `code/` but no submitted marker | Formed and waiting for a dispatcher. |
 | `stalled` | A `code/submitted*` marker, but no logs | Claimed by an array task, with no logs uploaded yet. Logs are uploaded when a run finishes, so a capsule sits here for its whole run. It also stays here if its task died before uploading anything. An AIND run cut short by its time limit, preemption or `scancel` uploads its logs first, so it moves on to `failed`. |
-| `failed` | Logs, but no `derivatives/`. Or `derivatives/` with a step in `logs/trace.txt` whose last attempt failed | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. A capsule whose trace shows a failed step is failed even when it has outputs. Those outputs are partial, and were uploaded by runs from before the submission script checked Nextflow's exit status. |
+| `failed` | Logs, but no `derivatives/`. Or `derivatives/` with a step in `logs/trace.txt` whose last attempt failed | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. A capsule whose trace shows a failed step is failed even when it has outputs. Those outputs are partial, and were uploaded by runs from before the submission script checked Nextflow's exit status. Newer AIND runs keep their partial outputs under `logs/intermediate/` instead. |
 | `successful` | `derivatives/`, and no failed step in `logs/trace.txt` | Every step ended done and the outputs were uploaded. |
 | `unknown` | None of the above | Also the fallback for a status cell in `jobs.tsv` that is empty or unrecognised. |
 
