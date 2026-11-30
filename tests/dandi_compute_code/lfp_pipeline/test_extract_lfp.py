@@ -23,19 +23,27 @@ def _parameters(**overrides: object) -> dict:
 
 
 class _FakeRecording:
-    def __init__(self, *, channel_ids, groups, locations, events):
+    def __init__(self, *, channel_ids, groups, locations, events, scaled=True):
         self.channel_ids = numpy.asarray(channel_ids)
         self._groups = numpy.asarray(groups)
-        self._locations = numpy.asarray(locations)
+        self._locations = None if locations is None else numpy.asarray(locations)
         self._events = events
+        self._scaled = scaled
 
     def _subset(self, keep_mask):
         return _FakeRecording(
             channel_ids=self.channel_ids[keep_mask],
             groups=self._groups[keep_mask],
-            locations=self._locations[keep_mask],
+            locations=None if self._locations is None else self._locations[keep_mask],
             events=self._events,
+            scaled=self._scaled,
         )
+
+    def has_probe(self):
+        return self._locations is not None
+
+    def has_scaleable_traces(self):
+        return self._scaled
 
     def remove_channels(self, bad_channel_ids):
         self._events.append(("remove_channels", list(bad_channel_ids)))
@@ -77,12 +85,16 @@ def _patch_spikeinterface(monkeypatch, *, events, bad_channel_ids):
     monkeypatch.setattr(spikeinterface.full, "resample", resample)
 
 
-def _make_recording(events):
+_LOCATIONS = [[0.0, float(index)] for index in range(4)] + [[250.0, float(index)] for index in range(4, 8)]
+
+
+def _make_recording(events, *, locations=_LOCATIONS, scaled=True):
     return _FakeRecording(
         channel_ids=[0, 1, 2, 3, 4, 5, 6, 7],
         groups=[0, 0, 0, 0, 1, 1, 1, 1],
-        locations=[[0.0, float(index)] for index in range(4)] + [[250.0, float(index)] for index in range(4, 8)],
+        locations=locations,
         events=events,
+        scaled=scaled,
     )
 
 
@@ -167,3 +179,38 @@ def test_extract_lfp_skips_optional_steps_when_disabled(monkeypatch) -> None:
 
     step_names = [event[0] for event in events]
     assert step_names == ["bandpass_filter", "resample"]
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("recording_settings", "expected_reason"),
+    [
+        pytest.param({"locations": None}, "the recording has no electrode locations", id="no-locations"),
+        pytest.param({"scaled": False}, "cannot be scaled to microvolts", id="unscaled"),
+    ],
+)
+def test_extract_lfp_skips_bad_channel_detection_it_cannot_run(
+    monkeypatch, caplog, recording_settings: dict, expected_reason: str
+) -> None:
+    events: list = []
+    _patch_spikeinterface(monkeypatch, events=events, bad_channel_ids=[0])
+    recording = _make_recording(events, **recording_settings)
+
+    with caplog.at_level("WARNING"):
+        extract_lfp(recording=recording, parameters=_parameters())
+
+    step_names = [event[0] for event in events]
+    assert step_names == ["bandpass_filter", "common_reference", "resample"]
+    assert expected_reason in caplog.text
+
+
+@pytest.mark.ai_generated
+def test_extract_lfp_spatial_decimation_without_locations_keeps_channel_order(monkeypatch) -> None:
+    events: list = []
+    _patch_spikeinterface(monkeypatch, events=events, bad_channel_ids=[])
+    recording = _make_recording(events, locations=None)
+
+    extract_lfp(recording=recording, parameters=_parameters(spatial_factor=4))
+
+    events_by_name = {event[0]: event[1] for event in events}
+    assert events_by_name["channel_slice"] == [0, 4]

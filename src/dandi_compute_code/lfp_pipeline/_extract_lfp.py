@@ -24,12 +24,34 @@ def _shank_groups(recording, /) -> list[list]:
 
 @beartype.beartype
 def _decimate_channel_ids(recording, *, factor: int) -> list:
-    """Select every ``factor``-th channel id ordered by increasing depth."""
-    locations = recording.get_channel_locations()
+    """
+    Select every ``factor``-th channel id ordered by increasing depth.
+
+    A recording without a probe has no depths, so its channels are taken in their stored order.
+    """
     channel_ids = recording.channel_ids
-    depth_order = numpy.argsort(locations[:, 1])
-    kept_channel_ids = channel_ids[depth_order][::factor].tolist()
+    if recording.has_probe():
+        depth_order = numpy.argsort(recording.get_channel_locations()[:, 1])
+        channel_ids = channel_ids[depth_order]
+    kept_channel_ids = channel_ids[::factor].tolist()
     return kept_channel_ids
+
+
+@beartype.beartype
+def _bad_channel_detection_obstacle(recording, /) -> str | None:
+    """
+    Say why the 'coherence+psd' bad channel detection cannot run on a recording, if it cannot.
+
+    It orders channels by their probe locations and sets its thresholds in microvolts. Many NWB files
+    on the archive store neither electrode positions nor conversion factors.
+    """
+    if not recording.has_probe():
+        obstacle = "the recording has no electrode locations"
+    elif not recording.has_scaleable_traces():
+        obstacle = "the recording's traces cannot be scaled to microvolts"
+    else:
+        obstacle = None
+    return obstacle
 
 
 @beartype.beartype
@@ -40,7 +62,9 @@ def extract_lfp(*, recording, parameters: dict | None = None):
     Adapted from the vandermeerlab neuropixels hackathon LFP extraction script.
     The steps are applied in order: bad channel detection and removal, bandpass
     filtering, re-referencing, resampling, and spatial decimation. Any step
-    whose parameter selects "none" or an identity value is skipped.
+    whose parameter selects "none" or an identity value is skipped. Bad channel
+    detection is also skipped, with a warning, on a recording without electrode
+    locations or microvolt scaling, which it needs.
 
     Parameters
     ----------
@@ -57,12 +81,15 @@ def extract_lfp(*, recording, parameters: dict | None = None):
     parameters = parameters if parameters is not None else load_lfp_parameters()
 
     processed_recording = recording
-    if parameters["bad_channel_method"] != "none":
-        bad_channel_ids, _ = spikeinterface.full.detect_bad_channels(
-            processed_recording, method=parameters["bad_channel_method"]
-        )
-        _log.info(f"Removing {len(bad_channel_ids)} bad channels detected via '{parameters['bad_channel_method']}'.")
-        processed_recording = processed_recording.remove_channels(bad_channel_ids)
+    bad_channel_method = parameters["bad_channel_method"]
+    if bad_channel_method != "none":
+        bad_channel_obstacle = _bad_channel_detection_obstacle(processed_recording)
+        if bad_channel_obstacle is not None:
+            _log.warning(f"Skipping bad channel detection via '{bad_channel_method}', since {bad_channel_obstacle}.")
+        else:
+            bad_channel_ids, _ = spikeinterface.full.detect_bad_channels(processed_recording, method=bad_channel_method)
+            _log.info(f"Removing {len(bad_channel_ids)} bad channels detected via '{bad_channel_method}'.")
+            processed_recording = processed_recording.remove_channels(bad_channel_ids)
 
     filter_kwargs = resolve_filter_kwargs(parameters)
     _log.info(f"Applying {parameters['filter_family']} bandpass filter over {tuple(parameters['filter_band'])} Hz.")
