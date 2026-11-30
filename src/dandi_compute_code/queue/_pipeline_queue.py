@@ -59,6 +59,7 @@ from ._queue_utils import (
     _read_process_wall_times,
     _read_text_asset_at_path,
     _sort_key,
+    _TraceFailureCache,
     _UpstreamMetadataCache,
 )
 from ._tsv_sidecar import _tsv_sidecar_string
@@ -300,10 +301,12 @@ class PipelineQueue:
         collection = _collect_job_capsules(metadata)
         upstream_cache = _UpstreamMetadataCache()
         provenance_cache = _CapsuleProvenanceCache(metadata)
+        trace_failure_cache = _TraceFailureCache(metadata)
         records = _finalize_job_capsule_records(
             collection=collection,
             upstream_cache=upstream_cache,
             provenance_cache=provenance_cache,
+            trace_failure_cache=trace_failure_cache,
         )
         records.sort(key=_sort_key)
         return cls(entries=[JobCapsule.from_dict(record) for record in records])

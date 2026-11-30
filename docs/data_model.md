@@ -99,6 +99,7 @@ erDiagram
         string content_id FK "null if unresolved"
         int asset_size_bytes "null if unresolved"
         enum status "pending, stalled, failed, successful, unknown"
+        string failure_step "failed steps in logs/trace.txt, null if none"
         datetime created_at
         datetime job_submission_time
         datetime job_completion_time
@@ -140,8 +141,8 @@ Each table is accompanied by a BIDS-style JSON sidecar, `derivatives/jobs.json` 
 `jobs.tsv`:
 
 ```text
-job_id              dandiset_id  within_dandiset_path                  pipeline    version  params   config   codebase  content_id                            asset_size_bytes  status      created_at            job_submission_time   job_completion_time   queue_wait_seconds  run_duration_seconds  process_wall_time_seconds
-job-260916a1b2c3    000409       sub-mouse01/sub-mouse01_ecephys.nwb   aind+ephys  v1.2.4   4e89ec7  7940dfd  v0.8.2    048d1ee9-83b7-491f-8f02-1ca615b1d455  1073741824        successful  2026-09-16T10:02:11Z  2026-09-16T10:15:40Z  2026-09-16T14:48:02Z  809                 16342                 51234
+job_id              dandiset_id  within_dandiset_path                  pipeline    version  params   config   codebase  content_id                            asset_size_bytes  status      failure_step  created_at            job_submission_time   job_completion_time   queue_wait_seconds  run_duration_seconds  process_wall_time_seconds
+job-260916a1b2c3    000409       sub-mouse01/sub-mouse01_ecephys.nwb   aind+ephys  v1.2.4   4e89ec7  7940dfd  v0.8.2    048d1ee9-83b7-491f-8f02-1ca615b1d455  1073741824        successful                2026-09-16T10:02:11Z  2026-09-16T10:15:40Z  2026-09-16T14:48:02Z  809                 16342                 51234
 ```
 
 `paths.tsv`:

@@ -43,6 +43,7 @@ _JOBS_TSV_FIELD_NAMES = [
     "content_id",
     "asset_size_bytes",
     "status",
+    "failure_step",
     "created_at",
     "job_submission_time",
     "job_completion_time",
@@ -90,7 +91,9 @@ def _coerce_status(value: object, /) -> JobStatus:
 
 
 @beartype.beartype
-def _derive_job_status(*, has_code: bool, has_been_submitted: bool, has_logs: bool, has_output: bool) -> JobStatus:
+def _derive_job_status(
+    *, has_code: bool, has_been_submitted: bool, has_logs: bool, has_output: bool, has_failed_step: bool = False
+) -> JobStatus:
     """
     Collapse the observed presence of a capsule's directories into a single status.
 
@@ -100,6 +103,10 @@ def _derive_job_status(*, has_code: bool, has_been_submitted: bool, has_logs: bo
     ``"failed"`` covers what used to be reported as both running and failed. Logs without
     output can mean either, and nothing recorded about a capsule tells the two apart, so
     they are one status rather than two overlapping ones.
+
+    Output does not make a run successful on its own. A run whose Nextflow trace shows a step
+    whose last attempt failed is ``"failed"`` even when outputs were uploaded, since those
+    outputs are partial.
 
     Parameters
     ----------
@@ -111,9 +118,11 @@ def _derive_job_status(*, has_code: bool, has_been_submitted: bool, has_logs: bo
         A ``logs`` directory holds something other than its dataset description.
     has_output : bool
         A ``derivatives`` directory is present.
+    has_failed_step : bool, optional
+        The capsule's ``logs/trace.txt`` shows a step whose last attempt failed or was aborted.
     """
     if has_output:
-        return "successful"
+        return "failed" if has_failed_step else "successful"
     if has_logs:
         return "failed"
     if has_been_submitted:
@@ -159,6 +168,7 @@ class JobCapsule:
     content_id: str | None
     asset_size_bytes: int | None
     status: JobStatus = "unknown"
+    failure_step: str | None = None
     created_at: str | None = None
     job_submission_time: str | None = None
     job_completion_time: str | None = None
@@ -319,6 +329,7 @@ class JobCapsule:
             content_id=data.get("content_id"),
             asset_size_bytes=data.get("asset_size_bytes"),
             status=_coerce_status(data.get("status")),
+            failure_step=data.get("failure_step"),
             created_at=data.get("created_at"),
             job_submission_time=data.get("job_submission_time"),
             job_completion_time=data.get("job_completion_time"),
@@ -340,6 +351,7 @@ class JobCapsule:
             "content_id": self.content_id,
             "asset_size_bytes": self.asset_size_bytes,
             "status": self.status,
+            "failure_step": self.failure_step,
             "dataset_description_path": self.dataset_description_path,
             "output_paths": self.output_paths,
             "log_paths": self.log_paths,
@@ -394,7 +406,7 @@ class JobCapsule:
         moved there still carries them as JSON columns, and those are read back when present.
 
         The derived duration columns are not read back -- they are recomputed from the
-        timestamps. ``job_submission_time`` and ``process_wall_time_seconds`` are read
+        timestamps. ``job_submission_time``, ``failure_step`` and ``process_wall_time_seconds`` are read
         leniently so that tables written before those columns existed still parse, and a
         ``status`` cell that is empty or holds an unrecognised value falls back to ``"unknown"``.
         """
@@ -426,6 +438,7 @@ class JobCapsule:
             content_id=content_id,
             asset_size_bytes=asset_size_bytes,
             status=_coerce_status(row.get("status")),
+            failure_step=_parse_optional_str(row.get("failure_step", "")),
             created_at=_parse_optional_str(row["created_at"]),
             job_submission_time=_parse_optional_str(row.get("job_submission_time", "")),
             job_completion_time=_parse_optional_str(row["job_completion_time"]),

@@ -24,7 +24,7 @@ derivatives/
                     │   ├── submitted_date-YYYY+MM+DD_time-HH+MM+SS   # added when claimed
                     │   └── ...                                       # pipeline specific
                     ├── logs/
-                    └── derivatives/                                  # added on success
+                    └── derivatives/                                  # added when Nextflow exits zero
 ```
 
 For example, the capsule for `sub-mouse01/sub-mouse01_ecephys.nwb` in Dandiset `000409` might be:
@@ -105,7 +105,7 @@ The job ID alone does not say what was run. That is recorded in the capsule's `d
 
 ## Lifecycle
 
-A capsule's status is not stored anywhere. It is derived each time the queue is read, from which of its files exist on the archive. The checks run from the furthest point in the lifecycle backwards, so every capsule lands on exactly one status.
+A capsule's status is not stored in the capsule. It is derived each time the queue is read, from which of its files exist on the archive and, for a capsule with outputs, from its Nextflow `logs/trace.txt`. The checks run from the furthest point in the lifecycle backwards, so every capsule lands on exactly one status. `jobs refresh` records the result in the `status` column of `jobs.tsv`, which is the status the dashboard shows.
 
 ```mermaid
 stateDiagram-v2
@@ -113,7 +113,7 @@ stateDiagram-v2
     [*] --> pending: prepared and uploaded<br/>(code/ exists)
     pending --> stalled: array task claims it<br/>(code/submitted_date-* uploaded)
     stalled --> failed: a log appears<br/>(logs/ holds a file)
-    failed --> successful: outputs appear<br/>(derivatives/ exists)
+    failed --> successful: outputs appear<br/>(derivatives/ exists, no failed step in trace.txt)
     pending --> [*]: clean --unsubmitted<br/>(deleted)
     pending --> archived: archive add --status pending
     stalled --> archived: archive add --status stalled
@@ -126,11 +126,17 @@ stateDiagram-v2
 |---|---|---|
 | `pending` | `code/` but no submitted marker | Formed and waiting for a dispatcher. |
 | `stalled` | A `code/submitted*` marker, but no logs | Claimed by an array task, with no logs uploaded yet. Logs are uploaded when a run finishes, so a capsule sits here for its whole run. It also stays here if its task died before uploading anything. An AIND run cut short by its time limit, preemption or `scancel` uploads its logs first, so it moves on to `failed`. |
-| `failed` | Logs, but no `derivatives/` | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. |
-| `successful` | `derivatives/` | Outputs were uploaded. |
+| `failed` | Logs, but no `derivatives/`. Or `derivatives/` with a step in `logs/trace.txt` whose last attempt failed | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. A capsule whose trace shows a failed step is failed even when it has outputs. Those outputs are partial, and were uploaded by runs from before the submission script checked Nextflow's exit status. |
+| `successful` | `derivatives/`, and no failed step in `logs/trace.txt` | Every step ended done and the outputs were uploaded. |
 | `unknown` | None of the above | Also the fallback for a status cell in `jobs.tsv` that is empty or unrecognised. |
 
 `archived` is not a status. An archived capsule has moved to `001873`, where it keeps whichever status it had.
+
+### Failed steps
+
+Each step of a Nextflow run is settled by its last attempt, on the same rule the dashboard applies to the same file. Rows of `trace.txt` that share a `name` are attempts of one step, or parallel instances of it, such as one per probe. A later row retries a failed one when it is that attempt's successor by `attempt`. Without attempts it is a retry when it was submitted after the failed attempt ended, and otherwise by `task_id` order alone. A step whose last attempt is `FAILED` or `ABORTED` fails the run. `COMPLETED` and `CACHED` are done.
+
+The `failure_step` column of `jobs.tsv` lists the names of those steps, comma separated. It is filled in for every capsule whose trace shows a failed step, with or without outputs. `jobs refresh` downloads each trace once per refresh, keyed by its content ID.
 
 ### Timestamps
 

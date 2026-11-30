@@ -35,10 +35,13 @@
     "Levels": {
       "pending": "A code directory exists, but the capsule has not been submitted.",
       "stalled": "A submitted marker exists, but nothing has been logged since.",
-      "failed": "Logs exist without output. This covers both a run still in progress and a run that failed, because nothing recorded about a capsule tells the two apart.",
-      "successful": "A derivatives directory exists.",
+      "failed": "Logs exist without output, or output exists but the Nextflow trace shows a step whose last attempt failed or was aborted. Logs without output cover both a run still in progress and a run that failed, because nothing recorded about a capsule tells the two apart.",
+      "successful": "A derivatives directory exists, and no step's last attempt in the Nextflow trace failed or was aborted.",
       "unknown": "Nothing that would place the capsule in the lifecycle was observed. Also the fallback for a status cell that is empty or unrecognised."
     }
+  },
+  "failure_step": {
+    "Description": "The Nextflow process names, comma separated, of the steps whose last attempt failed or was aborted in the capsule's `logs/trace.txt`. Null when no step failed, and for a capsule with no readable trace, such as one that has not run."
   },
   "created_at": {
     "Description": "When the capsule was formed, taken from its submission script. An ISO 8601 timestamp, treated as UTC when it carries no offset."
