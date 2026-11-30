@@ -341,6 +341,36 @@ def test_submission_script_moves_the_other_outputs_when_visualization_and_qualit
     assert (capsule["capsule"] / "logs" / "trace.txt").read_text() == "trace\n"
 
 
+# Stands in for a run whose last step failed for good after the others wrote their outputs.
+_FAILING_NEXTFLOW_STUB = """#!/bin/bash
+mkdir -p "$RESULTS_PATH/nextflow" "$RESULTS_PATH/nwb" "$RESULTS_PATH/postprocessed" "$RESULTS_PATH/visualization"
+echo trace > "$RESULTS_PATH/nextflow/trace.txt"
+echo provenance > "$RESULTS_PATH/provenance.json"
+exit 1
+"""
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_submission_script_uploads_only_the_logs_when_nextflow_fails(capsule: dict[str, pathlib.Path]) -> None:
+    """
+    A run in which a step failed for good reads as failed, as one stopped early does.
+
+    The partial outputs of the steps that finished are not uploaded as derivatives. The Nextflow
+    reports and the run provenance are kept with the logs, since the trace names the failed step.
+    """
+    completed = _run_to_completion(capsule=capsule, nextflow_stub=_FAILING_NEXTFLOW_STUB)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert not (capsule["capsule"] / "derivatives").exists()
+    assert not capsule["results"].exists()
+    assert (capsule["capsule"] / "logs" / "trace.txt").read_text() == "trace\n"
+    assert (capsule["capsule"] / "logs" / "provenance.json").read_text() == "provenance\n"
+    dandi_calls = (capsule["records"] / "dandi_calls").read_text().splitlines()
+    assert dandi_calls == [f"{capsule['capsule']} upload --validation skip"]
+    assert not capsule["done_tracker"].exists()
+
+
 @pytest.mark.ai_generated
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 def test_submission_script_replaces_outputs_a_requeued_run_already_moved(capsule: dict[str, pathlib.Path]) -> None:

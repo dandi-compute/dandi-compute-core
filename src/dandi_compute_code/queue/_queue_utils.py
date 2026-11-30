@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import collections
 import concurrent.futures
+import datetime
 import json
 import logging
 import pathlib
@@ -403,6 +404,7 @@ def _finalize_job_capsule_records(
     collection: _JobCapsuleCollection,
     upstream_cache: _UpstreamMetadataCache,
     provenance_cache: _CapsuleProvenanceCache,
+    trace_failure_cache: _TraceFailureCache,
 ) -> list[dict[str, object]]:
     """
     Resolve each capsule's full identity, then attach source-asset fields (``content_id``,
@@ -410,9 +412,17 @@ def _finalize_job_capsule_records(
     ``job_submission_time`` / ``job_completion_time`` from local timestamps.
 
     The presence markers gathered during the walk are collapsed into the single ``status``
-    field the table carries.
+    field the table carries. A capsule with output is also checked against its Nextflow trace,
+    and is ``failed`` when a step's last attempt failed. The steps that failed are recorded as
+    ``failure_step`` for every capsule whose trace shows them.
     """
     provenance_cache.prefetch(collection.locations_by_capsule)
+    capsule_paths_that_ran = [
+        capsule_path
+        for capsule_path, record in collection.records_by_capsule.items()
+        if record["has_output"] or record["has_logs"]
+    ]
+    trace_failure_cache.prefetch(capsule_paths_that_ran)
 
     finalized: list[dict[str, object]] = []
     for capsule_path, record in collection.records_by_capsule.items():
@@ -434,9 +444,12 @@ def _finalize_job_capsule_records(
         # one is when the job actually left the queue.
         submission_times = collection.submitted_marker_timestamps_by_capsule.get(capsule_path, [])
         presence = {marker: bool(record.pop(marker)) for marker in _PRESENCE_MARKERS}
+        ran = presence["has_output"] or presence["has_logs"]
+        failed_steps = trace_failure_cache.get(capsule_path) if ran else ()
         record.update(
             {
-                "status": _derive_job_status(**presence),
+                "status": _derive_job_status(**presence, has_failed_step=bool(failed_steps)),
+                "failure_step": ",".join(failed_steps) or None,
                 "content_id": content_id,
                 "asset_size_bytes": asset_size_bytes,
                 "created_at": collection.submit_sh_timestamps_by_capsule.get(capsule_path),
@@ -689,6 +702,175 @@ def _read_process_wall_times(
         capsule_path: wall_time for capsule_path, wall_time in wall_times.items() if wall_time is not None
     }
     return process_wall_times
+
+
+#: Trace statuses that fail a run when a step's last attempt ends with one.
+_TRACE_FAILED_STATUSES = frozenset({"FAILED", "ABORTED"})
+
+#: Slack allowed when matching a retry's submit time against the end of the attempt it retries.
+_RETRY_SUBMIT_TOLERANCE_SECONDS = 1.0
+
+
+@beartype.beartype
+@dataclass
+class _TraceRow:
+    """One attempt of one step, as a row of a Nextflow ``trace.txt``."""
+
+    task_id: int
+    attempt: int | None
+    submit: datetime.datetime | None
+    duration_seconds: float | None
+    name: str
+    status: str
+
+
+@beartype.beartype
+def _parse_trace_integer(text: str, /) -> int | None:
+    integer = int(text) if text.isdigit() else None
+    return integer
+
+
+@beartype.beartype
+def _parse_trace_time(text: str, /) -> datetime.datetime | None:
+    try:
+        timestamp = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return timestamp
+
+
+@beartype.beartype
+def _parse_trace_duration_seconds(text: str, /) -> float | None:
+    if _DURATION_PART_RE.search(text) is None:
+        return None
+    duration_seconds = _duration_string_to_seconds(text)
+    return duration_seconds
+
+
+@beartype.beartype
+def _is_retry_of(*, candidate: _TraceRow, failed: _TraceRow) -> bool:
+    """
+    Whether *candidate* retries the *failed* attempt of the same step.
+
+    Parallel instances of a step (one per probe, say) share its name and are submitted
+    together, while a retry is only submitted once the failed attempt has ended. So a later
+    row is the retry when it is the failed attempt's successor (if the trace records attempts)
+    or was submitted after it ended (if it records times), and otherwise by order alone.
+    """
+    if candidate.name != failed.name or candidate.task_id <= failed.task_id:
+        return False
+    if candidate.attempt is not None and failed.attempt is not None:
+        return candidate.attempt == failed.attempt + 1
+    if candidate.submit is None or failed.submit is None or failed.duration_seconds is None:
+        return True
+    elapsed_seconds = (candidate.submit - failed.submit).total_seconds()
+    is_retry = elapsed_seconds >= failed.duration_seconds - _RETRY_SUBMIT_TOLERANCE_SECONDS
+    return is_retry
+
+
+@beartype.beartype
+def _trace_failed_steps(trace_text: str, /) -> tuple[str, ...]:
+    """
+    The names of the steps whose last attempt failed or was aborted in a Nextflow ``trace.txt``.
+
+    Each step is settled by its last attempt, on the same rule the dashboard applies to the
+    same file. A failed attempt that a later attempt retried does not fail the run. Empty when
+    every step ended done, and also when the trace carries no readable rows.
+    """
+    lines = [line for line in trace_text.strip().split("\n") if line]
+    if len(lines) < 2:
+        return ()
+    headers = lines[0].split("\t")
+
+    rows: list[_TraceRow] = []
+    for index, line in enumerate(lines[1:]):
+        cells = dict(zip(headers, line.split("\t")))
+        task_id = _parse_trace_integer(cells.get("task_id", ""))
+        rows.append(
+            _TraceRow(
+                task_id=task_id if task_id is not None else index + 1,
+                attempt=_parse_trace_integer(cells.get("attempt", "")),
+                submit=_parse_trace_time(cells.get("submit", "")),
+                duration_seconds=_parse_trace_duration_seconds(cells.get("duration", "")),
+                name=cells.get("name", ""),
+                status=cells.get("status", ""),
+            )
+        )
+
+    ordered_indices = sorted(range(len(rows)), key=lambda index: rows[index].task_id)
+    retry_indices: set[int] = set()
+    retried_indices: set[int] = set()
+    for failed_index in ordered_indices:
+        if rows[failed_index].status != "FAILED":
+            continue
+        retry_index = next(
+            (
+                index
+                for index in ordered_indices
+                if index not in retry_indices and _is_retry_of(candidate=rows[index], failed=rows[failed_index])
+            ),
+            None,
+        )
+        if retry_index is not None:
+            retry_indices.add(retry_index)
+            retried_indices.add(failed_index)
+
+    failed_steps = tuple(
+        sorted(
+            {
+                row.name
+                for index, row in enumerate(rows)
+                if row.status in _TRACE_FAILED_STATUSES and index not in retried_indices
+            }
+        )
+    )
+    return failed_steps
+
+
+@beartype.beartype
+class _TraceFailureCache:
+    """
+    Per-call cache of the failed steps in each capsule's Nextflow ``logs/trace.txt``.
+
+    A trace is a small blob addressed by its content ID, so it is keyed by that ID and each
+    one is downloaded once.
+    """
+
+    def __init__(self, metadata: AssetsJsonldMetadata, /) -> None:
+        self._metadata = metadata
+        self._cache: dict[str, tuple[str, ...]] = {}
+
+    def _trace_content_id(self, capsule_path: str, /) -> str | None:
+        asset_metadata = self._metadata.path_to_asset_metadata.get(f"{capsule_path}/logs/trace.txt")
+        content_id = asset_metadata.content_id if asset_metadata is not None else None
+        return content_id
+
+    def prefetch(self, capsule_paths: Collection[str], /, *, max_workers: int = 16) -> None:
+        """Warm the cache for many capsules at once, since each trace costs one HTTP request."""
+        content_ids = {self._trace_content_id(capsule_path) for capsule_path in capsule_paths}
+        missing = sorted(
+            content_id for content_id in content_ids if content_id is not None and content_id not in self._cache
+        )
+        if not missing:
+            return
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(missing))) as executor:
+            for content_id, failed_steps in zip(missing, executor.map(self._load, missing)):
+                self._cache[content_id] = failed_steps
+
+    def get(self, capsule_path: str, /) -> tuple[str, ...]:
+        """The failed steps of *capsule_path*'s trace. Empty when it has none, or no readable trace."""
+        content_id = self._trace_content_id(capsule_path)
+        if content_id is None:
+            return ()
+        if content_id not in self._cache:
+            self._cache[content_id] = self._load(content_id)
+        return self._cache[content_id]
+
+    def _load(self, content_id: str, /) -> tuple[str, ...]:
+        asset = self._metadata.content_id_to_asset.get(content_id)
+        trace_text = _read_asset_text(asset) if asset is not None else None
+        failed_steps = _trace_failed_steps(trace_text) if trace_text is not None else ()
+        return failed_steps
 
 
 @beartype.beartype
