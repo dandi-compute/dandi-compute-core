@@ -28,15 +28,28 @@ def move_job_capsule(
     The capsule subtree is downloaded from *source_dandiset_id* into a fresh
     temporary working tree via ``dandi download --preserve-tree``, copied under
     a locally materialized copy of the *target_dandiset_id* tree, uploaded via
-    ``dandi upload --allow-any-path``, and only then removed from
-    *source_dandiset_id* via ``dandi delete``. The temporary working tree is
-    removed on success. Each step is restricted to the single capsule subtree
-    so the operation touches the minimum number of assets.
+    ``dandi upload --allow-any-path --existing refresh --validation skip``, and
+    only then removed from *source_dandiset_id* via ``dandi delete``. The
+    temporary working tree is removed on success. Each step is restricted to the
+    single capsule subtree so the operation touches the minimum number of assets.
 
     The path of the capsule inside the Dandiset is preserved exactly. Only the
     enclosing Dandiset changes. Deletion from the source happens only after the
     upload to the target succeeds, so a failed upload never destroys the
     original.
+
+    The upload skips validation, as the capsule's original upload into
+    *source_dandiset_id* did. A capsule can hold partial outputs of a failed run
+    that would never pass NWB validation, and they still belong in the archive.
+
+    The move is safe to run again on a capsule an earlier attempt left half
+    moved, with its source intact and only part of it in *target_dandiset_id*.
+    ``--existing refresh`` skips every asset already in the target with the same
+    content and uploads the rest. The source is then deleted as usual.
+
+    ``dandi upload`` always reports ``dandiset.yaml`` as "skipped, should be
+    edited online". That is expected and does not fail the move. Only a non-zero
+    exit code does.
 
     Parameters
     ----------
@@ -115,7 +128,7 @@ def move_job_capsule(
 
     target_dandiset_directory = processing_root / target_dandiset_id
     upload = subprocess.run(
-        ["dandi", "upload", "--allow-any-path", relative_capsule_path],
+        ["dandi", "upload", "--allow-any-path", "--existing", "refresh", "--validation", "skip", relative_capsule_path],
         capture_output=True,
         text=True,
         cwd=target_dandiset_directory,
@@ -124,7 +137,12 @@ def move_job_capsule(
     _log.debug("dandi upload stdout: %s\nstderr: %s", upload.stdout, upload.stderr)
     if upload.returncode != 0:
         _log.warning("dandi upload stdout: %s\nstderr: %s", upload.stdout, upload.stderr)
-        message = f"dandi upload failed for {target_url}{relative_capsule_path}"
+        error_lines = _upload_error_lines(f"{upload.stdout}\n{upload.stderr}")
+        details = "".join(f"\n  {line}" for line in error_lines)
+        message = (
+            f"dandi upload failed for {target_url}{relative_capsule_path}; "
+            f"the source in {source_dandiset_id} was not deleted.{details}"
+        )
         raise RuntimeError(message)
 
     delete = subprocess.run(
@@ -146,3 +164,10 @@ def move_job_capsule(
         _log.info("Leaving temporary working tree in place for test mode: %s", processing_root)
     else:
         shutil.rmtree(processing_root)
+
+
+@beartype.beartype
+def _upload_error_lines(output: str, /) -> list[str]:
+    """Return the lines of ``dandi upload`` output that report an error."""
+    error_lines = [line.strip() for line in output.splitlines() if "ERROR" in line or "Error" in line]
+    return error_lines
