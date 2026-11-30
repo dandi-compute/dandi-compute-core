@@ -41,13 +41,14 @@ jobs:
       - name: Test import
         run: python -c "import dandi_compute_code"
 
-      # Two modules exercise the LFP processing code itself, which needs the pipeline
+      # Three modules exercise the LFP processing code itself, which needs the pipeline
       # container's scientific stack. They are covered by the `lfp` job below, which
       # installs it. Everything else runs on the base install across the whole matrix.
       - name: Run unit tests
         run: |
           pytest tests/ -v \
             --ignore=tests/dandi_compute_code/lfp_pipeline/test_extract_lfp.py \
+            --ignore=tests/dandi_compute_code/lfp_pipeline/test_read_recording.py \
             --ignore=tests/dandi_compute_code/lfp_pipeline/test_write_nwb.py
 
   lfp:
