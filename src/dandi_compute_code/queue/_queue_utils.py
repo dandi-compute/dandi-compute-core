@@ -25,6 +25,7 @@ from dataclasses import dataclass
 import beartype
 
 from ._globals import (
+    _CLAIM_ID_RE,
     _DURATION_PART_RE,
     _PACKAGED_PIPELINE_CONFIGS_PATH,
     _VERSION_TAG_RE,
@@ -870,6 +871,36 @@ class _TraceFailureCache:
         trace_text = _read_asset_text(asset) if asset is not None else None
         failed_steps = _trace_failed_steps(trace_text) if trace_text is not None else ()
         return failed_steps
+
+
+@beartype.beartype
+def _read_claims(
+    *, metadata: AssetsJsonldMetadata, capsule_paths: Collection[str], max_workers: int = 8
+) -> dict[str, str]:
+    """
+    Read the claim ID (``{array job}_{task}``) of every capsule that carries a ``code/submitted_date-*`` marker.
+
+    A capsule's newest marker is the one read, since its name sorts by the time it was made.
+    A capsule whose marker is unreadable or holds anything other than a claim ID is left out.
+    """
+    marker_paths: dict[str, str] = {}
+    for capsule_path in capsule_paths:
+        prefix = f"{capsule_path}/code/submitted_date-"
+        markers = [path for path in metadata.path_to_asset_metadata if path.startswith(prefix)]
+        if markers:
+            marker_paths[capsule_path] = max(markers)
+    if not marker_paths:
+        return {}
+
+    def _load(marker_path: str) -> str | None:
+        text = _read_text_asset_at_path(metadata=metadata, path=marker_path)
+        claim = text.strip() if text is not None else None
+        return claim if claim is not None and _CLAIM_ID_RE.fullmatch(claim) else None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(marker_paths))) as executor:
+        loaded = dict(zip(marker_paths, executor.map(_load, marker_paths.values())))
+    claims = {capsule_path: claim for capsule_path, claim in loaded.items() if claim is not None}
+    return claims
 
 
 @beartype.beartype

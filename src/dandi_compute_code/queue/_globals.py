@@ -39,6 +39,8 @@ _DISPATCH_LOG_DIRECTORY_RELATIVE_PATH = pathlib.PurePosixPath("derivatives", "lo
 # file; see ``_load_pipeline_config``.
 _PACKAGED_PIPELINE_CONFIGS_PATH = pathlib.Path(__file__).parent / "pipeline_configs.json"
 _DURATION_PART_RE = re.compile(r"(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>ms|s|m|h|d)\b")
+#: The claim ID a dispatch task writes into a capsule's ``code/submitted_date-*`` marker.
+_CLAIM_ID_RE = re.compile(r"\d+_\d+")
 #: Release tags of the form ``v1.2.3``, optionally with a pre-release or build suffix.
 _VERSION_TAG_RE = re.compile(r"v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?")
 TEST_QUEUE_CONTENT_ID = "048d1ee9-83b7-491f-8f02-1ca615b1d455"

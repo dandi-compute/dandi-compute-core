@@ -50,6 +50,7 @@ _JOBS_TSV_FIELD_NAMES = [
     "queue_wait_seconds",
     "run_duration_seconds",
     "process_wall_time_seconds",
+    "claim",
 ]
 
 #: The ``JobCapsule`` mapping fields that ``paths.tsv`` holds, in the order their rows are written.
@@ -173,6 +174,7 @@ class JobCapsule:
     job_submission_time: str | None = None
     job_completion_time: str | None = None
     process_wall_time_seconds: int | None = None
+    claim: str | None = None
     dataset_description_path: dict[str, str] = field(default_factory=dict)
     output_paths: dict[str, str] = field(default_factory=dict)
     log_paths: dict[str, str] = field(default_factory=dict)
@@ -334,6 +336,7 @@ class JobCapsule:
             job_submission_time=data.get("job_submission_time"),
             job_completion_time=data.get("job_completion_time"),
             process_wall_time_seconds=data.get("process_wall_time_seconds"),
+            claim=data.get("claim"),
             dataset_description_path=dict(data.get("dataset_description_path") or {}),
             output_paths=dict(data.get("output_paths") or {}),
             log_paths=dict(data.get("log_paths") or {}),
@@ -361,6 +364,7 @@ class JobCapsule:
             "queue_wait_seconds": self.queue_wait_seconds,
             "run_duration_seconds": self.run_duration_seconds,
             "process_wall_time_seconds": self.process_wall_time_seconds,
+            "claim": self.claim,
         }
 
     def to_tsv_row(self) -> dict[str, str]:
@@ -406,7 +410,8 @@ class JobCapsule:
         moved there still carries them as JSON columns, and those are read back when present.
 
         The derived duration columns are not read back -- they are recomputed from the
-        timestamps. ``job_submission_time``, ``failure_step`` and ``process_wall_time_seconds`` are read
+        timestamps. ``job_submission_time``, ``failure_step``, ``process_wall_time_seconds`` and
+        ``claim`` are read
         leniently so that tables written before those columns existed still parse, and a
         ``status`` cell that is empty or holds an unrecognised value falls back to ``"unknown"``.
         """
@@ -443,6 +448,7 @@ class JobCapsule:
             job_submission_time=_parse_optional_str(row.get("job_submission_time", "")),
             job_completion_time=_parse_optional_str(row["job_completion_time"]),
             process_wall_time_seconds=process_wall_time_seconds,
+            claim=_parse_optional_str(row.get("claim", "")),
             dataset_description_path=_parse_json_dict(row.get("dataset_description_path", "")),
             output_paths=_parse_json_dict(row.get("output_paths", "")),
             log_paths=_parse_json_dict(row.get("log_paths", "")),

@@ -152,6 +152,8 @@ The `failure_step` column of `jobs.tsv` lists the names of those steps, comma se
 
 `process_wall_time_seconds` sums the duration of every process in the capsule's Nextflow `logs/timeline.html`. `jobs refresh` downloads each report to fill it in, and leaves it empty for a capsule with no readable report.
 
+`claim` is the `{array job}_{task}` ID of the dispatch task that claimed a stalled capsule, read from its newest `code/submitted_date-*` marker. `jobs refresh` reads it for stalled capsules only. A reader can look that task up in the SLURM queue to tell a capsule that is still running from one whose task died before uploading anything.
+
 ## From preparation to results
 
 ```mermaid
