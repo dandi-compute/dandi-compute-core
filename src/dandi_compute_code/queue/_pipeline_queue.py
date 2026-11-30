@@ -56,6 +56,7 @@ from ._queue_utils import (
     _finalize_job_capsule_records,
     _load_pipeline_config,
     _order_content_ids_for_uniform_dandiset_sampling,
+    _read_claims,
     _read_process_wall_times,
     _read_text_asset_at_path,
     _sort_key,
@@ -446,6 +447,10 @@ class PipelineQueue:
         to fill in :attr:`~._job_capsule.JobCapsule.process_wall_time_seconds`. The reports are
         only downloaded here, since the table is the one place the column is recorded.
 
+        It also reads the ``code/submitted_date-*`` marker of each stalled capsule to fill in
+        :attr:`~._job_capsule.JobCapsule.claim`, the array task that claimed it. That lets a
+        reader check whether the task is still in the SLURM queue without reading every marker.
+
         Intended to be called once for the job capsules ("source") Dandiset and once for the
         failed runs archive ("archived") Dandiset. There is no local queue directory or local
         state file involved -- the state is always rebuilt fresh from *dandiset_id*'s remote
@@ -488,6 +493,12 @@ class PipelineQueue:
         process_wall_times = _read_process_wall_times(metadata=metadata, capsule_paths=capsule_paths)
         for entry, capsule_path in zip(state, capsule_paths):
             entry.process_wall_time_seconds = process_wall_times.get(capsule_path)
+        stalled_capsule_paths = {
+            capsule_path: entry for entry, capsule_path in zip(state, capsule_paths) if entry.status == "stalled"
+        }
+        claims = _read_claims(metadata=metadata, capsule_paths=stalled_capsule_paths)
+        for capsule_path, entry in stalled_capsule_paths.items():
+            entry.claim = claims.get(capsule_path)
 
         uploaded_relative_paths = []
         for table_relative_path, content in state._tables_by_relative_path(

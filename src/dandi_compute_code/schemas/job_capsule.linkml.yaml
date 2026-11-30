@@ -224,6 +224,16 @@ classes:
         minimum_value: 0
         required: false
 
+      claim:
+        description: >-
+          The SLURM array job and task IDs (`{array job}_{task}`) of the dispatch task that
+          claimed the capsule, read from its newest `code/submitted_date-*` marker. Recorded
+          only for a stalled capsule, so that whether its task is still in the queue can be
+          checked without reading the marker. Read only when the jobs table is refreshed.
+        range: string
+        required: false
+        pattern: "^\\d+_\\d+$"
+
   JobsTable:
     description: >-
       A whole `jobs.tsv` table, as the list of job capsule records it holds. The table is
