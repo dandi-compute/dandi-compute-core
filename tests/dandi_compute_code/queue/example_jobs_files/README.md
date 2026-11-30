@@ -26,8 +26,8 @@ The point in the job lifecycle is the `status` column:
 
 - pending: code prepared but never submitted
 - stalled: submitted, but no logs or output ever appeared
-- failed: logs present, no output
-- successful: output present
+- failed: logs present, no output, or output present with a failed step in `logs/trace.txt`
+- successful: output present, with no failed step in its trace
 - unknown: nothing observed about the capsule at all
 
 | `within_dandiset_path` | Scenario |
