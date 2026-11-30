@@ -9,6 +9,7 @@ from ._resolve import resolve_filter_kwargs, resolve_reference_spec
 try:
     from ._load_parameters import load_lfp_parameters, validate_lfp_parameters
     from ._extract_lfp import extract_lfp
+    from ._read_recording import read_source_recording, select_electrical_series_path
     from ._write_nwb import add_lfp_to_nwbfile, run_lfp_pipeline
 except ImportError:
     pass
@@ -23,6 +24,8 @@ __all__ = [
     "load_lfp_parameters",
     "validate_lfp_parameters",
     "extract_lfp",
+    "read_source_recording",
+    "select_electrical_series_path",
     "add_lfp_to_nwbfile",
     "run_lfp_pipeline",
 ]

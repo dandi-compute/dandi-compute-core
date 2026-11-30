@@ -18,11 +18,12 @@ pip install -e . --group dev
 pre-commit install
 ```
 
-Run the tests. The two LFP processing modules need the LFP scientific stack, so leave them out on the base install:
+Run the tests. The three LFP processing modules need the LFP scientific stack, so leave them out on the base install:
 
 ```bash
 pytest tests/ \
   --ignore=tests/dandi_compute_code/lfp_pipeline/test_extract_lfp.py \
+  --ignore=tests/dandi_compute_code/lfp_pipeline/test_read_recording.py \
   --ignore=tests/dandi_compute_code/lfp_pipeline/test_write_nwb.py
 ```
 
