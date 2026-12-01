@@ -17,7 +17,9 @@ import click
 import numpy
 import pynwb
 
-from dandi_compute_code.lfp_pipeline import load_lfp_parameters
+from dandi_compute_code.lfp_pipeline import build_lfp_output_file_name, load_lfp_parameters
+
+_SOURCE_ASSET_PATH = "sub-test/sub-test_ses-test_ecephys.nwb"
 
 # How far the output's duration may drift from the input's, since resampling rounds the sample count.
 _DURATION_TOLERANCE_SECONDS = 0.01
@@ -113,7 +115,7 @@ def find_log_problems(log_directory: pathlib.Path, /) -> list[str]:
 @click.option("--params", default="default", show_default=True)
 def main(input_file_path: pathlib.Path, capsule: pathlib.Path, params: str) -> None:
     parameters = load_lfp_parameters(params)
-    output_file_path = capsule / "derivatives" / "nwb" / "sub-test_ses-test_desc-lfp"
+    output_file_path = capsule / "derivatives" / "nwb" / build_lfp_output_file_name(_SOURCE_ASSET_PATH)
     problems, summary = find_lfp_problems(
         input_file_path=input_file_path, output_file_path=output_file_path, parameters=parameters
     )

@@ -1,5 +1,5 @@
 from ._handle_template import generate_lfp_submission_script
-from ._prepare_job import build_lfp_job_hash, build_lfp_pipeline_path, prepare_lfp_job
+from ._prepare_job import build_lfp_job_hash, build_lfp_output_file_name, build_lfp_pipeline_path, prepare_lfp_job
 from ._resolve import resolve_filter_kwargs, resolve_reference_spec
 
 # The runtime processing modules require the LFP container environment
@@ -19,6 +19,7 @@ __all__ = [
     "prepare_lfp_job",
     "build_lfp_job_hash",
     "build_lfp_pipeline_path",
+    "build_lfp_output_file_name",
     "resolve_filter_kwargs",
     "resolve_reference_spec",
     "load_lfp_parameters",
