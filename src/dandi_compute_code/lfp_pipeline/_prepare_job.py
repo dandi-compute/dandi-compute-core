@@ -49,6 +49,35 @@ def build_lfp_pipeline_path(*, dandiset_id: str, output_within_dandiset_path: st
 
 
 @beartype.beartype
+def build_lfp_output_file_name(within_dandiset_path: str, /) -> str:
+    """
+    Build the file name of the NWB file an LFP capsule writes for a source asset.
+
+    The name keeps the BIDS entities of the source asset and marks the output with ``desc-lfp``.
+    A ``desc`` entity of the source is replaced, and its modality suffix becomes ``ecephys``,
+    since the output holds only the LFP. For example ``sub-01/sub-01_ses-a_desc-raw_ecephys.nwb``
+    gives ``sub-01_ses-a_desc-lfp_ecephys.nwb``.
+
+    Parameters
+    ----------
+    within_dandiset_path : str
+        The path of the source asset within its Dandiset.
+
+    Returns
+    -------
+    str
+        The output file name, always ending in ``.nwb``.
+    """
+    stem = pathlib.PurePosixPath(within_dandiset_path).name.removesuffix(".nwb")
+    parts = stem.split("_")
+    if "-" not in parts[-1]:
+        parts = parts[:-1]
+    entities = [part for part in parts if not part.startswith("desc-")]
+    output_file_name = "_".join([*entities, "desc-lfp", "ecephys"]) + ".nwb"
+    return output_file_name
+
+
+@beartype.beartype
 def build_lfp_job_hash(
     *,
     dandiset_id: str,
@@ -255,9 +284,7 @@ def prepare_lfp_job(
 
     # Outputs go under derivatives/, which is what marks a capsule successful once uploaded. The
     # directory is left for the submission script to create, so it only appears once the run does.
-    output_nwb_file_path = (
-        dandiset_output_dir / "derivatives" / "nwb" / f"{pathlib.Path(output_within_dandiset_path).name}_desc-lfp"
-    )
+    output_nwb_file_path = dandiset_output_dir / "derivatives" / "nwb" / build_lfp_output_file_name(dandiset_path)
     container_image = _LFP_CONTAINER_IMAGE_TEMPLATE.format(version=pipeline_version)
     image_file_path = _work_directory(base_directory) / "apptainer_cache" / _image_file_name(container_image)
     done_tracker_file_path = processing_directory / "done.txt"

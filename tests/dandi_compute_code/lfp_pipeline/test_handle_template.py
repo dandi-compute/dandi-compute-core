@@ -148,7 +148,7 @@ def _render(tmp_path: pathlib.Path) -> str:
         container_image=_CONTAINER_IMAGE,
         image_file_path="/work/apptainer_cache/image.img",
         nwb_file_path="/data/blobs/abc/def/0123456789",
-        output_nwb_file_path="/dataset/derivatives/lfp/sub-01_lfp",
+        output_nwb_file_path="/dataset/derivatives/nwb/sub-01_desc-lfp_ecephys.nwb",
         parameters_key="default",
         temp_name=_TEMP_NAME,
         done_tracker_file_path="/processing/done.txt",
@@ -162,7 +162,7 @@ def capsule(tmp_path: pathlib.Path) -> _Capsule:
     dataset_directory = tmp_path / "001697" / "derivatives" / "job-abc"
     log_directory = dataset_directory / "logs"
     log_directory.mkdir(parents=True)
-    output_nwb_file_path = dataset_directory / "derivatives" / "nwb" / "sub-01_desc-lfp"
+    output_nwb_file_path = dataset_directory / "derivatives" / "nwb" / "sub-01_desc-lfp_ecephys.nwb"
     image_file_path = tmp_path / "work" / "apptainer_cache" / "image.img"
     done_tracker_file_path = tmp_path / "done.txt"
     script_file_path = dataset_directory / "code" / "submit.sh"
@@ -243,7 +243,7 @@ def test_rendered_script_invokes_pipeline_on_input_path(tmp_path) -> None:
 
     assert "python -m dandi_compute_code.lfp_pipeline" in script
     assert '--input "/data/blobs/abc/def/0123456789"' in script
-    assert '--output "/dataset/derivatives/lfp/sub-01_lfp"' in script
+    assert '--output "/dataset/derivatives/nwb/sub-01_desc-lfp_ecephys.nwb"' in script
     assert '--params "default"' in script
 
 
