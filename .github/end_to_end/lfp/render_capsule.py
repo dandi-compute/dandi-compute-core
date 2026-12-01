@@ -12,7 +12,9 @@ import pathlib
 import beartype
 import click
 
-from dandi_compute_code.lfp_pipeline import generate_lfp_submission_script
+from dandi_compute_code.lfp_pipeline import build_lfp_output_file_name, generate_lfp_submission_script
+
+_SOURCE_ASSET_PATH = "sub-test/sub-test_ses-test_ecephys.nwb"
 
 _MODULES_INIT_FILE_PATH = "/etc/profile.d/modules.sh"
 _STUB_MODULES_INIT = """module() {
@@ -36,7 +38,7 @@ def render_capsule(
     code_directory.mkdir(parents=True)
     log_directory.mkdir()
 
-    output_nwb_file_path = capsule_directory / "derivatives" / "nwb" / "sub-test_ses-test_desc-lfp"
+    output_nwb_file_path = capsule_directory / "derivatives" / "nwb" / build_lfp_output_file_name(_SOURCE_ASSET_PATH)
     script_file_path = code_directory / "submit.sh"
     generate_lfp_submission_script(
         script_file_path=script_file_path,
