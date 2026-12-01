@@ -132,7 +132,7 @@ stateDiagram-v2
 | `successful` | `derivatives/`, and no failed step in `logs/trace.txt` | Every step ended done and the outputs were uploaded. |
 | `unknown` | None of the above | Also the fallback for a status cell in `jobs.tsv` that is empty or unrecognised. |
 
-`archived` is not a status. An archived capsule has moved to `001873`, where it keeps whichever status it had.
+`archived` is not a status. An archived capsule has moved to `001873`, where it keeps whichever status it had. Asking `archive add --job` to archive a capsule that is already in `001873` and no longer in `001697` is not an error. The capsule is reported as already archived and skipped.
 
 ### Failed steps
 

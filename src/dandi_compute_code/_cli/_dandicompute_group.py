@@ -830,7 +830,13 @@ def _archive_add_command(
     test: bool = False,
     silent: bool = False,
 ) -> None:
-    """Archive the capsules of --job IDs, or all matching --status or --pipeline."""
+    """
+    Archive the capsules of --job IDs, or all matching --status or --pipeline.
+
+    A --job ID missing from --dandiset-id but already in --archive-dandiset-id is reported and skipped,
+    so a retry list can be reused after a partial success. An ID found in neither is rejected before
+    anything moves.
+    """
     requested_job_ids = (
         None if job_ids is None else [job_id for job_id in map(_normalize_job_id, job_ids.split(",")) if job_id]
     )
@@ -847,34 +853,56 @@ def _archive_add_command(
     _require_dandi_devel()
 
     state = PipelineQueue.from_dandi(dandiset_id=dandiset_id)
+    job_ids_to_move = requested_job_ids
+    already_archived_job_ids: list[str] = []
     if requested_job_ids is not None:
         known_job_ids = {entry.job.job_id for entry in state}
-        unknown_job_ids = [job_id for job_id in requested_job_ids if job_id not in known_job_ids]
-        if unknown_job_ids:
-            message = f"no job capsule in Dandiset {dandiset_id} has the job ID(s) {', '.join(unknown_job_ids)}."
-            raise click.BadParameter(message, param_hint="'--job'")
+        missing_job_ids = [job_id for job_id in requested_job_ids if job_id not in known_job_ids]
+        if missing_job_ids:
+            # Only pay for building the archive's state when some IDs are not in the source Dandiset.
+            archived_job_ids = {entry.job.job_id for entry in PipelineQueue.from_dandi(dandiset_id=archive_dandiset_id)}
+            unknown_job_ids = [job_id for job_id in missing_job_ids if job_id not in archived_job_ids]
+            if unknown_job_ids:
+                message = (
+                    f"no job capsule in Dandiset {dandiset_id} or {archive_dandiset_id} "
+                    f"has the job ID(s) {', '.join(unknown_job_ids)}."
+                )
+                raise click.BadParameter(message, param_hint="'--job'")
+            already_archived_job_ids = missing_job_ids
+            job_ids_to_move = [job_id for job_id in requested_job_ids if job_id in known_job_ids]
+
+    archived: list[str] = []
     failures: dict[str, str] = {}
-    try:
-        archived = state.archive_capsules(
-            status=status,
-            pipeline=pipeline,
-            job_ids=requested_job_ids,
-            dandiset_id=dandiset_id,
-            archive_dandiset_id=archive_dandiset_id,
-            base_directory=base_directory,
-            test=test,
-        )
-    except CapsuleArchiveError as error:
-        archived = error.archived
-        failures = error.failures
+    if job_ids_to_move != []:
+        try:
+            archived = state.archive_capsules(
+                status=status,
+                pipeline=pipeline,
+                job_ids=job_ids_to_move,
+                dandiset_id=dandiset_id,
+                archive_dandiset_id=archive_dandiset_id,
+                base_directory=base_directory,
+                test=test,
+            )
+        except CapsuleArchiveError as error:
+            archived = error.archived
+            failures = error.failures
 
     description = " ".join(part for part in (status, pipeline, "job") if part is not None)
     if not silent:
+        if already_archived_job_ids:
+            _styled_echo(
+                text=f"\nSkipped {len(already_archived_job_ids)} job capsule(s) already archived "
+                f"in Dandiset {archive_dandiset_id}:",
+                color="yellow",
+            )
+            for job_id in already_archived_job_ids:
+                _styled_echo(text=f"  {job_id}", color="yellow")
         if archived:
             _styled_echo(text=f"\nArchived {len(archived)} {description} capsule(s):", color="green")
             for capsule_path in archived:
                 _styled_echo(text=f"  {capsule_path}", color="green")
-        elif not failures:
+        elif not failures and not already_archived_job_ids:
             _styled_echo(text=f"\nNo {description} capsules to archive.", color="yellow")
 
     if failures:
