@@ -70,9 +70,12 @@ dandicompute jobs create                     # every configured pipeline
 dandicompute jobs create --pipeline lfp      # one pipeline
 dandicompute jobs create --params lupin      # one parameter set, here the Lupin sorter
 dandicompute jobs create --limit 20          # at most 20 new capsules
+dandicompute jobs create --pipeline lfp --daily 5   # override one pipeline's daily cap
 ```
 
 `--limit` samples round-robin across Dandisets, so a small limit spreads work over many datasets rather than exhausting the first one. Because an asset gets every parameter set before the next asset, a limit of 6 over three sorters covers two assets.
+
+A pipeline may cap how many capsules it is given per UTC day with `max_new_capsules_per_day` in `pipeline_configs.json`. `lfp` is capped at 2, and `aind+ephys` has no daily cap. Capsules already created that day count against the cap. A capsule's creation time is when its `code/submit.sh` was uploaded, the `created_at` column of `jobs.tsv`. Running `jobs create` several times a day therefore never forms more than the cap in total. Assets are taken in the usual randomized round-robin order until the cap is reached. `--daily` overrides the cap for one run and requires `--pipeline`. `jobs creatable` applies the same cap, so a pipeline that has used up its day reports nothing to create. The cap applies to `--latest` too.
 
 `--latest` deliberately ignores existing capsules and forms a new one for every qualifying asset against the newest local pipeline version. It is how a new pipeline release is rolled out over assets that were already processed.
 
