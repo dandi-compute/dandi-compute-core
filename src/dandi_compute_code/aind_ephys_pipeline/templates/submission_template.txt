@@ -6,6 +6,7 @@
 #SBATCH --partition=mit_preemptable
 #SBATCH --time=48:00:00
 #SBATCH --signal=B:USR1@600
+#SBATCH --requeue
 
 NWB_FILE_PATH="{{ nwb_file_path }}"
 DATA_PATH="{{ data_path }}"
@@ -43,25 +44,94 @@ fi
 # The steps Nextflow submits queue and run inside this job's time limit. When the limit is
 # near, SLURM sends USR1 (`--signal` above). When it stops the job early (preemption,
 # `scancel`), it sends TERM. Either way Nextflow is stopped, which cancels the steps it
-# submitted, and the logs are uploaded so the capsule reads as failed rather than stalled.
-# Nextflow gets up to five of the ten minutes of the warning to cancel its steps, leaving the
-# rest for the upload, but only seconds after TERM, where the grace period may be short. A
-# later run of this script, including a requeued one, resumes from the steps already finished.
-stop_nextflow_and_upload_logs() {
-    trap '' USR1 TERM
-    echo "=== $1; stopping nextflow and uploading logs ==="
+# submitted. Nextflow gets up to five of the ten minutes of the warning to cancel its steps,
+# but only seconds after TERM, where the grace period may be short.
+#
+# A run cut off by its time limit or by preemption is requeued rather than failed, up to
+# MAX_REQUEUES times. Its work directory is kept, so the requeued run resumes from the steps
+# already finished. Inside a dispatch array the requeue targets the array task, which keeps its
+# IDs and so finds its own claim again. Nothing is uploaded, since any file under logs/ marks
+# the capsule failed. Past the cap, or when SLURM refuses the requeue, the logs are uploaded so
+# the capsule reads as failed rather than stalled. A TERM that is not a preemption, such as
+# `scancel`, fails the capsule the same way.
+MAX_REQUEUES=3
+REQUEUE_EXIT_STATUS=75
+if [ -n "${SLURM_ARRAY_JOB_ID:-}" ]; then
+    SLURM_TASK_ID="${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
+else
+    SLURM_TASK_ID="${SLURM_JOB_ID:-}"
+fi
+
+stop_nextflow() {
     kill -TERM "$NEXTFLOW_PID" 2>/dev/null || true
-    for _ in $(seq "$2"); do
+    for _ in $(seq "$1"); do
         kill -0 "$NEXTFLOW_PID" 2>/dev/null || break
         sleep 1
     done
     rm -rf "$RESULTS_PATH"  # Partial results must not be uploaded as derivatives
+}
+
+upload_logs_and_fail() {
     cd "$(dirname "$RESULTS_PATH")"
     dandi upload --validation skip
     exit 1
 }
-trap 'stop_nextflow_and_upload_logs "Time limit is near" 300' USR1
-trap 'stop_nextflow_and_upload_logs "Stopped by SLURM" 10' TERM
+
+requeues_left() {
+    [ -n "$SLURM_TASK_ID" ] && [ "${SLURM_RESTART_COUNT:-0}" -lt "$MAX_REQUEUES" ]
+}
+
+# SLURM marks a preemption on the job before the grace period starts. When it requeues the job
+# straight away instead, the job already reads as requeued or pending.
+slurm_job_field() {
+    scontrol show job -o "$SLURM_TASK_ID" 2>/dev/null | grep -o "\b$1=[^ ]*" | head -n 1 | cut -d= -f2
+}
+
+on_time_limit_warning() {
+    trap '' USR1 TERM
+    if requeues_left; then
+        echo "=== Time limit is near; stopping nextflow and requeueing (restart ${SLURM_RESTART_COUNT:-0} of at most ${MAX_REQUEUES}) ==="
+        stop_nextflow 300
+        if scontrol requeue "$SLURM_TASK_ID"; then
+            echo "=== Requeued ${SLURM_TASK_ID}; the next run resumes from the finished steps ==="
+            exit "$REQUEUE_EXIT_STATUS"
+        fi
+        echo "=== SLURM refused to requeue ${SLURM_TASK_ID}; uploading logs ==="
+    else
+        echo "=== Time limit is near and no requeue is left; stopping nextflow and uploading logs ==="
+        stop_nextflow 300
+    fi
+    upload_logs_and_fail
+}
+
+on_stop() {
+    trap '' USR1 TERM
+    local job_state preempt_time
+    job_state=$(slurm_job_field JobState)
+    preempt_time=$(slurm_job_field PreemptTime)
+    if [ "$job_state" = "REQUEUED" ] || [ "$job_state" = "PENDING" ]; then
+        if requeues_left; then
+            echo "=== Requeued by SLURM; stopping nextflow ==="
+            stop_nextflow 10
+            exit "$REQUEUE_EXIT_STATUS"
+        fi
+    elif [ -n "$preempt_time" ] && [ "$preempt_time" != "None" ] && [ "$preempt_time" != "Unknown" ]; then
+        if requeues_left; then
+            echo "=== Preempted; stopping nextflow and requeueing (restart ${SLURM_RESTART_COUNT:-0} of at most ${MAX_REQUEUES}) ==="
+            stop_nextflow 10
+            if scontrol requeue "$SLURM_TASK_ID"; then
+                exit "$REQUEUE_EXIT_STATUS"
+            fi
+            echo "=== SLURM refused to requeue ${SLURM_TASK_ID}; uploading logs ==="
+            upload_logs_and_fail
+        fi
+    fi
+    echo "=== Stopped by SLURM; stopping nextflow and uploading logs ==="
+    stop_nextflow 10
+    upload_logs_and_fail
+}
+trap on_time_limit_warning USR1
+trap on_stop TERM
 
 # The pipeline and its config are written for the first Nextflow syntax parser, which the
 # releases from 26.04 replace by default with a stricter one.

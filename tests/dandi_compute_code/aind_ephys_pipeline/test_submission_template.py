@@ -22,6 +22,16 @@ _DANDI_STUB = """#!/bin/bash
 echo "$PWD $*" >> "$STUB_RECORD_DIRECTORY/dandi_calls"
 """
 _NO_OP_STUB = "#!/bin/bash\n"
+# Answers `show job` with the line the test sets and `requeue` with the exit status it sets.
+_SCONTROL_STUB = """#!/bin/bash
+echo "$*" >> "$STUB_RECORD_DIRECTORY/scontrol_calls"
+if [ "$1" = "show" ]; then
+    echo "$FAKE_SCONTROL_SHOW_JOB"
+fi
+if [ "$1" = "requeue" ]; then
+    exit "${FAKE_SCONTROL_REQUEUE_STATUS:-0}"
+fi
+"""
 
 
 @pytest.fixture
@@ -65,7 +75,8 @@ def capsule(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> dict[str,
 
     stub_directory = tmp_path / "stubs"
     stub_directory.mkdir()
-    stubs = {"nextflow": _NEXTFLOW_STUB, "dandi": _DANDI_STUB, "pip": _NO_OP_STUB, "git": _NO_OP_STUB}
+    stubs = {"nextflow": _NEXTFLOW_STUB, "dandi": _DANDI_STUB, "scontrol": _SCONTROL_STUB}
+    stubs.update({"pip": _NO_OP_STUB, "git": _NO_OP_STUB})
     stubs.update({"conda": _NO_OP_STUB, "module": _NO_OP_STUB, "tree": _NO_OP_STUB})
     for name, content in stubs.items():
         stub_file_path = stub_directory / name
@@ -106,28 +117,28 @@ def test_submission_script_asks_to_be_warned_ahead_of_its_time_limit(capsule: di
 
 
 @pytest.mark.ai_generated
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
-@pytest.mark.parametrize(
-    "stop_signal",
-    [
-        pytest.param(signal.SIGUSR1, id="time-limit-warning"),
-        pytest.param(signal.SIGTERM, id="preempted-or-cancelled"),
-    ],
-)
-def test_submission_script_stops_nextflow_and_uploads_logs_when_stopped(
-    capsule: dict[str, pathlib.Path],
-    stop_signal: signal.Signals,
-) -> None:
-    """
-    A run cut off early reads as failed, with logs, rather than stalled without any.
+def test_submission_script_lets_slurm_requeue_it(capsule: dict[str, pathlib.Path]) -> None:
+    """A capsule submitted on its own, outside a dispatch array, can still be requeued."""
+    script = capsule["script"].read_text()
 
-    That holds whether SLURM warned it of its time limit or stopped it outright. Partial results
-    are removed first so that they are not uploaded as the capsule's output.
-    """
-    environment = {
-        **os.environ,
+    assert "#SBATCH --requeue" in script
+
+
+_RUNNING = "JobId=101 ArrayJobId=100 ArrayTaskId=1 JobState=RUNNING Reason=None Requeue=1 PreemptTime=None"
+_PREEMPTED = "JobId=101 ArrayJobId=100 ArrayTaskId=1 JobState=RUNNING Requeue=1 PreemptTime=2026-12-01T10:00:00"
+_REQUEUED = "JobId=101 ArrayJobId=100 ArrayTaskId=1 JobState=REQUEUED Requeue=1 PreemptTime=None"
+_CANCELLED = "JobId=101 ArrayJobId=100 ArrayTaskId=1 JobState=CANCELLED Requeue=1 PreemptTime=None"
+_IN_ARRAY_TASK = {"SLURM_ARRAY_JOB_ID": "100", "SLURM_ARRAY_TASK_ID": "1", "SLURM_JOB_ID": "101"}
+
+
+def _stop_while_running(
+    *, capsule: dict[str, pathlib.Path], stop_signal: signal.Signals, slurm_environment: dict[str, str]
+) -> tuple[subprocess.Popen, str]:
+    """Run the script until Nextflow starts, send the signal, and return the finished process and its output."""
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("SLURM_")} | {
         "PATH": f"{capsule['stubs']}{os.pathsep}{os.environ['PATH']}",
         "STUB_RECORD_DIRECTORY": str(capsule["records"]),
+        **slurm_environment,
     }
     process = subprocess.Popen(
         ["bash", str(capsule["script"])],
@@ -143,13 +154,122 @@ def test_submission_script_stops_nextflow_and_uploads_logs_when_stopped(
     finally:
         if process.poll() is None:
             process.kill()
+    return process, output
+
+
+def _calls(file_path: pathlib.Path, /) -> list[str]:
+    calls = file_path.read_text().splitlines() if file_path.exists() else []
+    return calls
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(
+    ("stop_signal", "slurm_environment", "show_job", "expected_scontrol_calls"),
+    [
+        pytest.param(signal.SIGUSR1, _IN_ARRAY_TASK, _RUNNING, ["requeue 100_1"], id="time-limit-in-array-task"),
+        pytest.param(
+            signal.SIGUSR1,
+            {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "2"},
+            _RUNNING,
+            ["requeue 100_1"],
+            id="time-limit-on-last-requeue",
+        ),
+        pytest.param(signal.SIGUSR1, {"SLURM_JOB_ID": "555"}, _RUNNING, ["requeue 555"], id="time-limit-alone"),
+        pytest.param(
+            signal.SIGTERM,
+            _IN_ARRAY_TASK,
+            _PREEMPTED,
+            ["show job -o 100_1", "show job -o 100_1", "requeue 100_1"],
+            id="preempted-in-grace-period",
+        ),
+        pytest.param(
+            signal.SIGTERM,
+            _IN_ARRAY_TASK,
+            _REQUEUED,
+            ["show job -o 100_1", "show job -o 100_1"],
+            id="already-requeued-by-slurm",
+        ),
+    ],
+)
+def test_submission_script_requeues_a_run_cut_off_by_its_time_limit_or_preemption(
+    capsule: dict[str, pathlib.Path],
+    stop_signal: signal.Signals,
+    slurm_environment: dict[str, str],
+    show_job: str,
+    expected_scontrol_calls: list[str],
+) -> None:
+    """
+    A run cut off before its steps could finish is requeued, not failed, so it resumes from the finished steps.
+
+    Nextflow is stopped first, which cancels the steps it submitted. Nothing is uploaded, since
+    any log on the archive marks the capsule failed. Partial results are removed, while the work
+    directory that `-resume` reads is left alone.
+    """
+    capsule["work"].mkdir(parents=True)
+    (capsule["work"] / "cached_step").write_text("cached")
+
+    process, output = _stop_while_running(
+        capsule=capsule,
+        stop_signal=stop_signal,
+        slurm_environment={**slurm_environment, "FAKE_SCONTROL_SHOW_JOB": show_job},
+    )
+
+    assert process.returncode == 75, output
+    assert (capsule["records"] / "nextflow_terminated").exists()
+    assert "-resume" in (capsule["records"] / "nextflow_arguments").read_text().split()
+    assert _calls(capsule["records"] / "scontrol_calls") == expected_scontrol_calls
+    assert _calls(capsule["records"] / "dandi_calls") == []
+    assert not capsule["results"].exists()
+    assert (capsule["work"] / "cached_step").read_text() == "cached"
+    assert not capsule["done_tracker"].exists()
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(
+    ("stop_signal", "slurm_environment", "show_job", "requeue_status"),
+    [
+        pytest.param(
+            signal.SIGUSR1, {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "3"}, _RUNNING, "0", id="time-limit-past-the-cap"
+        ),
+        pytest.param(signal.SIGUSR1, _IN_ARRAY_TASK, _RUNNING, "1", id="time-limit-requeue-refused"),
+        pytest.param(signal.SIGUSR1, {}, _RUNNING, "0", id="time-limit-outside-slurm"),
+        pytest.param(signal.SIGTERM, _IN_ARRAY_TASK, _CANCELLED, "0", id="cancelled"),
+        pytest.param(
+            signal.SIGTERM, {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "3"}, _PREEMPTED, "0", id="preempted-past-the-cap"
+        ),
+        pytest.param(signal.SIGTERM, _IN_ARRAY_TASK, _PREEMPTED, "1", id="preempted-requeue-refused"),
+        pytest.param(signal.SIGTERM, _IN_ARRAY_TASK, "", "0", id="stopped-without-scontrol-answer"),
+    ],
+)
+def test_submission_script_stops_nextflow_and_uploads_logs_when_it_cannot_be_requeued(
+    capsule: dict[str, pathlib.Path],
+    stop_signal: signal.Signals,
+    slurm_environment: dict[str, str],
+    show_job: str,
+    requeue_status: str,
+) -> None:
+    """
+    A run cut off early that will not run again reads as failed, with logs, rather than stalled without any.
+
+    That covers a run past its requeue cap, one SLURM refuses to requeue, and one stopped by
+    `scancel`. Partial results are removed first so that they are not uploaded as the capsule's output.
+    """
+    process, output = _stop_while_running(
+        capsule=capsule,
+        stop_signal=stop_signal,
+        slurm_environment={
+            **slurm_environment,
+            "FAKE_SCONTROL_SHOW_JOB": show_job,
+            "FAKE_SCONTROL_REQUEUE_STATUS": requeue_status,
+        },
+    )
 
     assert process.returncode == 1, output
     assert (capsule["records"] / "nextflow_terminated").exists()
-    assert "-resume" in (capsule["records"] / "nextflow_arguments").read_text().split()
     assert not capsule["results"].exists()
-    dandi_calls = (capsule["records"] / "dandi_calls").read_text().splitlines()
-    assert dandi_calls == [f"{capsule['capsule']} upload --validation skip"]
+    assert _calls(capsule["records"] / "dandi_calls") == [f"{capsule['capsule']} upload --validation skip"]
     assert not capsule["done_tracker"].exists()
 
 
