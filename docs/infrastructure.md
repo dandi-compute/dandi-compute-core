@@ -154,7 +154,7 @@ When Nextflow finishes, the script moves the results out of `intermediate/` into
 
 When Nextflow exits non-zero, a step failed for good, and the outputs of the other steps are partial. The script then moves Nextflow's reports and `provenance.json` into `logs/`, and the rest of `intermediate/`, with the partial outputs in it, into `logs/intermediate/` for debugging. Nothing goes under `derivatives/`, so the capsule reads as `failed`, and its `logs/trace.txt` names the step. A requeued run that fails again replaces the earlier `logs/intermediate/`. A run stopped early, whether requeued or failed, still deletes its partial outputs, since they may be mid-write. Capsules run before this check uploaded their partial outputs as `derivatives/`. `jobs refresh` still records them as `failed` from their trace (see [Lifecycle](job_capsules.md#lifecycle)).
 
-#### Time limit and preemption
+### AIND time limit and preemption
 
 The Nextflow driver waits inside its own 48 hour limit for the steps it submits. When those steps sit in the queue, the driver can reach that limit with work still to do. Ten minutes before the limit, SLURM sends it USR1 (`#SBATCH --signal=B:USR1@600`). Inside a dispatch array, SLURM sends the warning to the array task's batch shell, which passes it on to the capsule (see [Dispatch](dispatch.md)).
 
