@@ -362,6 +362,15 @@ def _jobs_group() -> None:
     default=None,
 )
 @click.option(
+    "--daily",
+    "max_new_capsules_per_day",
+    help="Override the pipeline's cap on new job capsules per UTC day. Capsules already created "
+    "today count against it. Requires --pipeline.",
+    required=False,
+    type=click.IntRange(min=1),
+    default=None,
+)
+@click.option(
     "--latest",
     "force_latest_versions",
     help="Create a capsule for every qualifying asset against the latest locally available "
@@ -383,16 +392,21 @@ def _jobs_create_command(
     only_params_key: str | None = None,
     config_key: str = "default",
     limit: int | None = None,
+    max_new_capsules_per_day: int | None = None,
     force_latest_versions: bool = False,
     silent: bool = False,
 ) -> None:
     """Create a job capsule for every qualifying asset that does not have one yet."""
+    if max_new_capsules_per_day is not None and only_pipeline is None:
+        raise click.UsageError("--daily overrides one pipeline's daily creation cap, so it requires --pipeline.")
+
     _configure_logging(silent=silent)
     _require_dandi_api_key()
 
     created_count = PipelineQueue.create_job_capsules(
         config_key=config_key,
         limit=limit,
+        max_new_capsules_per_day=max_new_capsules_per_day,
         only_pipeline=only_pipeline,
         only_params_key=only_params_key,
         force_latest_versions=force_latest_versions,
@@ -431,6 +445,15 @@ def _jobs_create_command(
     default="default",
 )
 @click.option(
+    "--daily",
+    "max_new_capsules_per_day",
+    help="Override the pipeline's cap on new job capsules per UTC day. Capsules already created "
+    "today count against it. Requires --pipeline.",
+    required=False,
+    type=click.IntRange(min=1),
+    default=None,
+)
+@click.option(
     "--silent",
     help="Suppress informational log output and the printed result.",
     required=False,
@@ -443,6 +466,7 @@ def _jobs_creatable_command(
     only_pipeline: str | None = None,
     only_params_key: str | None = None,
     config_key: str = "default",
+    max_new_capsules_per_day: int | None = None,
     silent: bool = False,
 ) -> None:
     """Report whether any job capsules are waiting to be created.
@@ -455,11 +479,19 @@ def _jobs_creatable_command(
 
     Exits with code 2 when the check itself fails (for example a cache that cannot be read), so
     a caller can tell a failure apart from there being nothing to create.
+
+    A pipeline that has already reached its daily creation cap contributes nothing.
     """
+    if max_new_capsules_per_day is not None and only_pipeline is None:
+        raise click.UsageError("--daily overrides one pipeline's daily creation cap, so it requires --pipeline.")
+
     _configure_logging(silent=silent)
     try:
         labels = PipelineQueue.creatable_job_labels(
-            only_pipeline=only_pipeline, only_params_key=only_params_key, config_key=config_key
+            only_pipeline=only_pipeline,
+            only_params_key=only_params_key,
+            config_key=config_key,
+            max_new_capsules_per_day=max_new_capsules_per_day,
         )
     except Exception as exception:  # noqa: BLE001 -- any failure must stay distinct from "nothing to create"
         click.echo(f"Unable to check for job capsules to create: {exception!r}", err=True)
