@@ -101,15 +101,11 @@ These are uploaded into the Dandiset's `derivatives/` directory, so the state of
 ### Clear out failures
 
 ```bash
-dandicompute archive add --status failed      # every capsule with logs but no output
-dandicompute archive add --status stalled     # claimed, but nothing was ever logged
-dandicompute archive add --pipeline lfp       # every capsule of one pipeline, whatever its status
-dandicompute archive add --pipeline lfp --status failed   # only that pipeline's failed capsules
-dandicompute archive add --job 260916a1b2c3                # one capsule, by job ID
-dandicompute archive add --job 260916a1b2c3,260917d4e5f6   # several, separated by commas
+dandicompute archive add --job 260916a1b2c3                  # one capsule, by job ID
+dandicompute archive add --job 260916a1b2c3,260917d4e5f6-2   # several, separated by commas
 ```
 
-The `job-` prefix of a job ID is optional, so `260916a1b2c3` and `job-260916a1b2c3` are the same capsule. A job ID given to `--job` that is no longer in `001697` but is already in `001873` is reported as already archived and skipped. A job ID found in neither Dandiset is an error, and nothing is archived. The check happens before any capsule moves, so a typo never leaves a list half done. The archive's state is read only when some ID is missing from `001697`. Archiving preserves each capsule's path exactly and deletes it from the source only after the upload to the archive succeeds. The upload skips NWB validation, as the capsule's own upload did, so partial outputs of a failed run are archived too.
+Capsules are archived only by job ID. Pick the ones to archive from the `job_id` and `status` columns of `jobs.tsv`. Give each ID without its `job-` prefix, as 12 hex characters with an optional `-N` counter. So the capsule `job-260916a1b2c3` is archived with `--job 260916a1b2c3`. An entry with the prefix, or in any other form, is rejected with every offending entry named. A job ID given to `--job` that is no longer in `001697` but is already in `001873` is reported as already archived and skipped. A job ID found in neither Dandiset is an error, and nothing is archived. The check happens before any capsule moves, so a typo never leaves a list half done. The archive's state is read only when some ID is missing from `001697`. Archiving preserves each capsule's path exactly and deletes it from the source only after the upload to the archive succeeds. The upload skips NWB validation, as the capsule's own upload did, so partial outputs of a failed run are archived too.
 
 A capsule that fails to move is left in `001697` and the rest are still archived. The command then lists what moved and what failed, prints a `--job` command to retry the failures, and exits non-zero. The summary also lists any job IDs skipped as already archived. Rerunning the same `--job` list after a partial success is safe, since the moved capsules are skipped. A retry completes a capsule that an earlier attempt left half uploaded to the archive, in both Dandisets. Assets already there are skipped, the rest are uploaded, and only then is the source deleted. Once a failed capsule is archived, the next `jobs create` sees no capsule for that asset and forms a fresh one.
 

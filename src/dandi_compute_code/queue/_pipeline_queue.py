@@ -31,7 +31,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import ClassVar
 
 import beartype
 
@@ -688,25 +688,17 @@ class PipelineQueue:
     def archive_capsules(
         self,
         *,
-        status: Literal["failed", "pending", "stalled"] | None = None,
-        pipeline: str | None = None,
-        job_ids: list[str] | None = None,
+        job_ids: list[str],
         dandiset_id: str = _JOB_CAPSULES_DANDISET_ID,
         archive_dandiset_id: str = _FAILED_RUNS_ARCHIVE_DANDISET_ID,
         base_directory: pathlib.Path = _DEFAULT_BASE_DIRECTORY,
         test: bool = False,
     ) -> list[str]:
         """
-        Move every entry matching *status* and *pipeline*, or named by *job_ids*, into the failed runs archive.
+        Move every entry named by *job_ids* into the failed runs archive.
 
-        *status* is the recorded :attr:`~._job_capsule.JobCapsule.status` selecting the
-        entries to archive: ``"failed"`` (logs present, no output), ``"pending"`` (code
-        prepared but never submitted), or ``"stalled"`` (submitted to the scheduler but
-        no logs or output ever appeared). *pipeline* selects the entries of one pipeline,
-        such as ``"lfp"`` or ``"aind+ephys"``, whatever their status. When both are given,
-        an entry must match both. *job_ids* instead selects the entries with those job IDs,
-        whatever their status or pipeline, and every one of them must be in the queue, so a
-        mistyped ID stops the call before anything is moved. For each selected entry, resolves its capsule path
+        Every one of *job_ids* must be in the queue, so a mistyped ID stops the call before
+        anything is moved. For each selected entry, resolves its capsule path
         against *dandiset_id*'s remote ``assets.jsonld`` (see
         :meth:`JobCapsule.resolve_capsule_path`) and moves the
         corresponding capsule from *dandiset_id* to *archive_dandiset_id* via
@@ -716,13 +708,9 @@ class PipelineQueue:
 
         Parameters
         ----------
-        status : {"failed", "pending", "stalled"}, optional
-            Archive only the entries with this status.
-        pipeline : str, optional
-            Archive only the entries of this pipeline.
-        job_ids : list of str, optional
+        job_ids : list of str
             Archive the entries with these ``job-{YYMMDD}{hash}`` IDs, in the order given. The
-            ``job-`` prefix may be left off. Mutually exclusive with *status* and *pipeline*.
+            ``job-`` prefix may be left off.
         dandiset_id : str, optional
             Dandiset entries are archived *from*. Defaults to the job capsules
             Dandiset.
@@ -745,9 +733,7 @@ class PipelineQueue:
         Raises
         ------
         ValueError
-            If none of *status*, *pipeline* and *job_ids* is given, if *job_ids* is given
-            together with either of the others, if *job_ids* is empty or holds a blank ID, or
-            if any of *job_ids* is not in the queue.
+            If *job_ids* is empty or holds a blank ID, or if any of *job_ids* is not in the queue.
         RuntimeError
             If ``DANDI_API_KEY`` is unset or blank.
         CapsuleArchiveError
@@ -756,35 +742,22 @@ class PipelineQueue:
             once all of them have been, and lists what was archived and what failed. The source
             of a failed move is never deleted, and calling this again completes it.
         """
-        if job_ids is not None and (status is not None or pipeline is not None):
-            message = "Select the capsules to archive by `job_ids`, or by `status` and `pipeline`, not both."
-            raise ValueError(message)
-        if job_ids is None and status is None and pipeline is None:
-            message = "Provide `job_ids`, or at least one of `status` or `pipeline`, to select the capsules to archive."
-            raise ValueError(message)
-        requested_job_ids = None if job_ids is None else list(dict.fromkeys(map(_normalize_job_id, job_ids)))
-        if requested_job_ids is not None and (not requested_job_ids or "" in requested_job_ids):
+        requested_job_ids = list(dict.fromkeys(map(_normalize_job_id, job_ids)))
+        if not requested_job_ids or "" in requested_job_ids:
             message = "`job_ids` must name at least one job, and none of them blank."
             raise ValueError(message)
         if not os.environ.get("DANDI_API_KEY", "").strip():
             message = "`DANDI_API_KEY` environment variable is not set or is blank."
             raise RuntimeError(message)
 
-        if requested_job_ids is None:
-            entries = [
-                entry
-                for entry in self.entries
-                if (status is None or entry.status == status) and (pipeline is None or entry.job.pipeline == pipeline)
-            ]
-        else:
-            entries_by_job_id: dict[str, list[JobCapsule]] = collections.defaultdict(list)
-            for entry in self.entries:
-                entries_by_job_id[entry.job.job_id].append(entry)
-            unknown_job_ids = [job_id for job_id in requested_job_ids if job_id not in entries_by_job_id]
-            if unknown_job_ids:
-                message = f"No job capsule in the queue has the job ID(s): {', '.join(unknown_job_ids)}."
-                raise ValueError(message)
-            entries = [entry for job_id in requested_job_ids for entry in entries_by_job_id[job_id]]
+        entries_by_job_id: dict[str, list[JobCapsule]] = collections.defaultdict(list)
+        for entry in self.entries:
+            entries_by_job_id[entry.job.job_id].append(entry)
+        unknown_job_ids = [job_id for job_id in requested_job_ids if job_id not in entries_by_job_id]
+        if unknown_job_ids:
+            message = f"No job capsule in the queue has the job ID(s): {', '.join(unknown_job_ids)}."
+            raise ValueError(message)
+        entries = [entry for job_id in requested_job_ids for entry in entries_by_job_id[job_id]]
         archived: list[str] = []
         if not entries:
             return archived

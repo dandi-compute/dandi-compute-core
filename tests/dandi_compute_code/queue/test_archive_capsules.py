@@ -2,15 +2,13 @@ import os
 import pathlib
 from unittest import mock
 
-import beartype.roar
 import pytest
 
 from dandi_compute_code.dandiset import AssetMetadata, AssetsJsonldMetadata
 from dandi_compute_code.dandiset._globals import _FAILED_RUNS_ARCHIVE_DANDISET_ID, _JOB_CAPSULES_DANDISET_ID
 from dandi_compute_code.queue import CapsuleArchiveError, PipelineQueue
 
-#: For each archivable status, two distinct example entries (by within_dandiset_path)
-#: that qualify for that status in the committed example queue.
+#: Two distinct example entries (by within_dandiset_path) per status in the committed example queue.
 _STATUS_EXAMPLE_SELECTORS = {
     "failed": [
         {"within_dandiset_path": "sub-failed/ses-one"},
@@ -36,45 +34,21 @@ def _metadata_with_capsules_at(*capsule_paths: str) -> AssetsJsonldMetadata:
 
 
 @pytest.mark.ai_generated
-@pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_archive_capsules_raises_without_dandi_api_key(status: str) -> None:
+def test_archive_capsules_raises_without_dandi_api_key(example_pipeline_queue: PipelineQueue) -> None:
     """archive_capsules raises RuntimeError when DANDI_API_KEY is not set."""
     with mock.patch.dict(os.environ, {}, clear=True):
         with pytest.raises(RuntimeError, match="DANDI_API_KEY"):
-            PipelineQueue(entries=[]).archive_capsules(status=status)
-
-
-@pytest.mark.ai_generated
-def test_archive_capsules_raises_on_unknown_status(dandi_api_key: None) -> None:
-    """archive_capsules rejects a status other than 'failed'/'pending'/'stalled' before doing anything."""
-    with pytest.raises(beartype.roar.BeartypeCallHintParamViolation):
-        PipelineQueue(entries=[]).archive_capsules(status="successful")
+            example_pipeline_queue.archive_capsules(job_ids=["job-240101aa0003"])
 
 
 @pytest.mark.ai_generated
 @pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_archive_capsules_returns_empty_list_when_nothing_matches(status: str, dandi_api_key: None) -> None:
-    """archive_capsules returns an empty list, without even fetching remote metadata, when nothing matches."""
-    with (
-        mock.patch("dandi_compute_code.queue._pipeline_queue.move_job_capsule") as mock_move,
-        mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata") as mock_load_metadata,
-    ):
-        archived = PipelineQueue(entries=[]).archive_capsules(status=status)
-
-    assert archived == []
-    mock_move.assert_not_called()
-    mock_load_metadata.assert_not_called()
-
-
-@pytest.mark.ai_generated
-@pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_archive_capsules_moves_every_matching_entry(
+def test_archive_capsules_moves_every_named_entry(
     status: str, example_pipeline_queue: PipelineQueue, base_directory: pathlib.Path, dandi_api_key: None
 ) -> None:
-    """archive_capsules calls move_job_capsule once per matching entry, with its resolved capsule path."""
-    selectors = _STATUS_EXAMPLE_SELECTORS[status]
-    entries = [example_pipeline_queue.entry_for(**selector) for selector in selectors]
-    matching_state = PipelineQueue(entries=entries)
+    """archive_capsules calls move_job_capsule once per named entry, with its resolved capsule path."""
+    entries = [example_pipeline_queue.entry_for(**selector) for selector in _STATUS_EXAMPLE_SELECTORS[status]]
+    state = PipelineQueue(entries=entries)
     expected_paths = [entry.capsule_path() for entry in entries]
     metadata = _metadata_with_capsules_at(*expected_paths)
 
@@ -82,7 +56,9 @@ def test_archive_capsules_moves_every_matching_entry(
         mock.patch("dandi_compute_code.queue._pipeline_queue.move_job_capsule") as mock_move,
         mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata", return_value=metadata),
     ):
-        archived = matching_state.archive_capsules(status=status, base_directory=base_directory)
+        archived = state.archive_capsules(
+            job_ids=[entry.job.job_id for entry in entries], base_directory=base_directory
+        )
 
     assert archived == expected_paths
     assert mock_move.call_count == len(expected_paths)
@@ -97,58 +73,11 @@ def test_archive_capsules_moves_every_matching_entry(
 
 
 @pytest.mark.ai_generated
-@pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_archive_capsules_ignores_non_matching_entries(
-    status: str, example_pipeline_queue: PipelineQueue, dandi_api_key: None
-) -> None:
-    """archive_capsules does not move capsules that don't have the requested status."""
-    non_matching_state = PipelineQueue(
-        entries=[entry for entry in example_pipeline_queue if entry not in getattr(example_pipeline_queue, status)]
-    )
-    with (
-        mock.patch("dandi_compute_code.queue._pipeline_queue.move_job_capsule") as mock_move,
-        mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata") as mock_load_metadata,
-    ):
-        archived = non_matching_state.archive_capsules(status=status)
-
-    assert archived == []
-    mock_move.assert_not_called()
-    mock_load_metadata.assert_not_called()
-
-
-@pytest.mark.ai_generated
-@pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_archive_capsules_forwards_base_directory_and_test_flag(
-    status: str, example_pipeline_queue: PipelineQueue, base_directory: pathlib.Path, dandi_api_key: None
-) -> None:
-    """archive_capsules forwards base_directory and test through to move_job_capsule."""
-    single_entry = example_pipeline_queue.entry_for(**_STATUS_EXAMPLE_SELECTORS[status][0])
-    single_matching_state = PipelineQueue(entries=[single_entry])
-    expected_path = single_entry.capsule_path()
-    metadata = _metadata_with_capsules_at(expected_path)
-
-    with (
-        mock.patch("dandi_compute_code.queue._pipeline_queue.move_job_capsule") as mock_move,
-        mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata", return_value=metadata),
-    ):
-        single_matching_state.archive_capsules(status=status, base_directory=base_directory, test=True)
-
-    mock_move.assert_called_once_with(
-        capsule_path=expected_path,
-        source_dandiset_id=_JOB_CAPSULES_DANDISET_ID,
-        target_dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
-        base_directory=base_directory,
-        test=True,
-    )
-
-
-@pytest.mark.ai_generated
-def test_archive_capsules_forwards_dandiset_ids(
+def test_archive_capsules_forwards_dandiset_ids_base_directory_and_test_flag(
     example_pipeline_queue: PipelineQueue, base_directory: pathlib.Path, dandi_api_key: None
 ) -> None:
-    """archive_capsules forwards custom dandiset IDs to load_assets_jsonld_metadata and move_job_capsule."""
+    """archive_capsules forwards custom Dandiset IDs, base_directory and test through to the move."""
     single_entry = example_pipeline_queue.entry_for(**_STATUS_EXAMPLE_SELECTORS["failed"][0])
-    single_matching_state = PipelineQueue(entries=[single_entry])
     expected_path = single_entry.capsule_path()
     metadata = _metadata_with_capsules_at(expected_path)
 
@@ -158,8 +87,12 @@ def test_archive_capsules_forwards_dandiset_ids(
             "dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata", return_value=metadata
         ) as mock_load_metadata,
     ):
-        single_matching_state.archive_capsules(
-            status="failed", dandiset_id="000123", archive_dandiset_id="000456", base_directory=base_directory
+        PipelineQueue(entries=[single_entry]).archive_capsules(
+            job_ids=[single_entry.job.job_id],
+            dandiset_id="000123",
+            archive_dandiset_id="000456",
+            base_directory=base_directory,
+            test=True,
         )
 
     mock_load_metadata.assert_called_once_with(dandiset_id="000123")
@@ -168,74 +101,8 @@ def test_archive_capsules_forwards_dandiset_ids(
         source_dandiset_id="000123",
         target_dandiset_id="000456",
         base_directory=base_directory,
-        test=False,
+        test=True,
     )
-
-
-@pytest.mark.ai_generated
-def test_archive_capsules_requires_status_or_pipeline(dandi_api_key: None) -> None:
-    """archive_capsules refuses to archive everything when neither status nor pipeline is given."""
-    with pytest.raises(ValueError, match="status.*pipeline"):
-        PipelineQueue(entries=[]).archive_capsules()
-
-
-@pytest.mark.ai_generated
-@pytest.mark.parametrize(
-    ("status", "pipeline", "expected_within_dandiset_paths"),
-    [
-        pytest.param(
-            None, "aind+ephys", ["sub-sole/ses-capsule", "sourcedata/sub-test+bids"], id="pipeline_any_status"
-        ),
-        pytest.param(
-            None,
-            "test",
-            [
-                "sub-pending",
-                "sub-successful",
-                "sub-failed/ses-one",
-                "sub-failed/ses-two",
-                "sub-fresh",
-                "sub-two/ses-capsules",
-                "sub-two/ses-capsules",
-                "sub-already/ses-submitted",
-                "sub-stalled/ses-one",
-                "sub-stalled/ses-two",
-            ],
-            id="pipeline_includes_successful",
-        ),
-        pytest.param("stalled", "test", ["sub-stalled/ses-one", "sub-stalled/ses-two"], id="pipeline_and_status"),
-        pytest.param("stalled", "aind+ephys", [], id="pipeline_and_status_without_overlap"),
-        pytest.param(None, "lfp", [], id="pipeline_without_capsules"),
-    ],
-)
-def test_archive_capsules_filters_by_pipeline(
-    status: str | None,
-    pipeline: str,
-    expected_within_dandiset_paths: list[str],
-    example_pipeline_queue: PipelineQueue,
-    base_directory: pathlib.Path,
-    dandi_api_key: None,
-) -> None:
-    """archive_capsules moves every entry of the pipeline, narrowed by status when one is given."""
-    expected_entries = [
-        entry
-        for entry in example_pipeline_queue
-        if entry.job.pipeline == pipeline and (status is None or entry.status == status)
-    ]
-    expected_paths = [entry.capsule_path() for entry in expected_entries]
-    metadata = _metadata_with_capsules_at(*expected_paths)
-
-    with (
-        mock.patch("dandi_compute_code.queue._pipeline_queue.move_job_capsule") as mock_move,
-        mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata", return_value=metadata),
-    ):
-        archived = example_pipeline_queue.archive_capsules(
-            status=status, pipeline=pipeline, base_directory=base_directory
-        )
-
-    assert [entry.job.within_dandiset_path for entry in expected_entries] == expected_within_dandiset_paths
-    assert archived == expected_paths
-    assert mock_move.call_count == len(expected_paths)
 
 
 @pytest.mark.ai_generated
@@ -282,21 +149,19 @@ def test_archive_capsules_rejects_unknown_job_ids_before_moving(
 
 @pytest.mark.ai_generated
 @pytest.mark.parametrize(
-    ("arguments", "expected_message"),
+    ("job_ids", "expected_message"),
     [
-        pytest.param({"job_ids": ["job-240101aa0003"], "status": "failed"}, "not both", id="with_status"),
-        pytest.param({"job_ids": ["job-240101aa0003"], "pipeline": "test"}, "not both", id="with_pipeline"),
-        pytest.param({"job_ids": []}, "at least one job", id="empty"),
-        pytest.param({"job_ids": ["job-240101aa0003", "  "]}, "none of them blank", id="blank"),
+        pytest.param([], "at least one job", id="empty"),
+        pytest.param(["job-240101aa0003", "  "], "none of them blank", id="blank"),
     ],
 )
-def test_archive_capsules_rejects_invalid_job_ids_selection(
-    arguments: dict, expected_message: str, example_pipeline_queue: PipelineQueue, dandi_api_key: None
+def test_archive_capsules_rejects_empty_or_blank_job_ids(
+    job_ids: list[str], expected_message: str, example_pipeline_queue: PipelineQueue, dandi_api_key: None
 ) -> None:
-    """archive_capsules refuses job IDs combined with a status or pipeline filter, and empty or blank job IDs."""
+    """archive_capsules refuses an empty job ID list or one holding a blank ID."""
     with mock.patch("dandi_compute_code.queue._pipeline_queue.move_job_capsule") as mock_move:
         with pytest.raises(ValueError, match=expected_message):
-            example_pipeline_queue.archive_capsules(**arguments)
+            example_pipeline_queue.archive_capsules(job_ids=job_ids)
 
     mock_move.assert_not_called()
 
@@ -322,10 +187,12 @@ def test_archive_capsules_continues_past_a_failed_move(
         mock.patch("dandi_compute_code.queue._pipeline_queue.load_assets_jsonld_metadata", return_value=metadata),
     ):
         with pytest.raises(CapsuleArchiveError) as exception_info:
-            PipelineQueue(entries=entries).archive_capsules(status="failed", base_directory=base_directory)
+            PipelineQueue(entries=entries).archive_capsules(
+                job_ids=[entry.job.job_id for entry in entries], base_directory=base_directory
+            )
 
-    assert [call.kwargs["capsule_path"] for call in mock_move.call_args_list] == capsule_paths[:2]
-    assert exception_info.value.archived == [capsule_paths[0]]
+    assert [call.kwargs["capsule_path"] for call in mock_move.call_args_list] == capsule_paths
+    assert exception_info.value.archived == [capsule_paths[0], *capsule_paths[2:]]
     assert exception_info.value.failures == {failing_path: "dandi upload failed"}
     assert failing_path in str(exception_info.value)
 
