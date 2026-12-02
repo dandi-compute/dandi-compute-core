@@ -1,6 +1,7 @@
 import logging
 import os
 import pathlib
+import re
 
 import beartype
 import click
@@ -21,6 +22,8 @@ from ..queue import (
 )
 
 logging.basicConfig(level=logging.INFO)
+
+_BARE_JOB_ID_RE = re.compile(r"[0-9a-f]{12}(?:-\d+)?")
 
 _base_option = click.option(
     "--base",
@@ -782,6 +785,44 @@ def _issues_summarize_command(
         _styled_echo(text=f"\nWrote derivatives/issues_summary.json to Dandiset {dandiset_id}.", color="green")
 
 
+@beartype.beartype
+def _bare_job_id(job_id: str, /) -> str:
+    """Drop the ``job-`` prefix, which ``archive add --job`` leaves off."""
+    bare_job_id = job_id.removeprefix("job-")
+    return bare_job_id
+
+
+@beartype.beartype
+def _parse_bare_job_ids(job_ids: str, /) -> list[str]:
+    """
+    Split the comma-separated bare job IDs of ``archive add --job`` and give each its ``job-`` prefix.
+
+    Blank entries are ignored. An entry carrying the ``job-`` prefix, or not of the form
+    ``YYMMDDhhhhhh`` with an optional ``-N`` counter, is rejected with every offender named.
+    """
+    entries = [entry.strip() for entry in job_ids.split(",") if entry.strip()]
+    if not entries:
+        message = "provide at least one job ID, e.g. '260916a1b2c3' or '260916a1b2c3,260917d4e5f6-2'."
+        raise click.BadParameter(message, param_hint="'--job'")
+    prefixed = [entry for entry in entries if entry.startswith("job-")]
+    malformed = [entry for entry in entries if not entry.startswith("job-") and not _BARE_JOB_ID_RE.fullmatch(entry)]
+    problems = []
+    if prefixed:
+        problems.append(
+            f"drop the 'job-' prefix from {', '.join(prefixed)} (e.g. '{prefixed[0].removeprefix('job-')}')"
+        )
+    if malformed:
+        problems.append(
+            f"{', '.join(malformed)} not of the form 12 lowercase hex characters with an optional '-N' "
+            "(e.g. '260916a1b2c3' or '260916a1b2c3-2')"
+        )
+    if problems:
+        message = "; ".join(problems) + "."
+        raise click.BadParameter(message, param_hint="'--job'")
+    parsed = list(dict.fromkeys(f"job-{entry}" for entry in entries))
+    return parsed
+
+
 # dandicompute archive
 @_dandicompute_group.group(name="archive")
 def _archive_group() -> None:
@@ -792,31 +833,12 @@ def _archive_group() -> None:
 # dandicompute archive add [OPTIONS]
 @_archive_group.command(name="add")
 @click.option(
-    "--status",
-    "status",
-    help="Archive every job capsule with this status. Mutually exclusive with --job.",
-    required=False,
-    type=click.Choice(["failed", "pending", "stalled"]),
-    default=None,
-)
-@click.option(
-    "--pipeline",
-    "pipeline",
-    help="Archive every job capsule of this pipeline (e.g. 'lfp' or 'aind+ephys'), whatever its status. "
-    "Combine with --status to archive only that pipeline's capsules with that status. Mutually exclusive with --job.",
-    required=False,
-    type=str,
-    default=None,
-)
-@click.option(
     "--job",
     "job_ids",
-    help="Archive the capsules with these job IDs, separated by commas, with or without the 'job-' prefix "
-    "(e.g. '260916a1b2c3' or '260916a1b2c3,job-260917d4e5f6'). "
-    "Mutually exclusive with --status and --pipeline.",
-    required=False,
+    help="Archive the capsules with these job IDs, separated by commas, without the 'job-' prefix "
+    "(e.g. '260916a1b2c3' or '260916a1b2c3,260917d4e5f6-2').",
+    required=True,
     type=str,
-    default=None,
 )
 @click.option(
     "--dandiset-id",
@@ -853,9 +875,7 @@ def _archive_group() -> None:
     default=False,
 )
 def _archive_add_command(
-    status: str | None,
-    pipeline: str | None,
-    job_ids: str | None,
+    job_ids: str,
     dandiset_id: str,
     archive_dandiset_id: str,
     base_directory: pathlib.Path = _DEFAULT_BASE_DIRECTORY,
@@ -863,53 +883,40 @@ def _archive_add_command(
     silent: bool = False,
 ) -> None:
     """
-    Archive the capsules of --job IDs, or all matching --status or --pipeline.
+    Archive the capsules of the given --job IDs.
 
     A --job ID missing from --dandiset-id but already in --archive-dandiset-id is reported and skipped,
     so a retry list can be reused after a partial success. An ID found in neither is rejected before
     anything moves.
     """
-    requested_job_ids = (
-        None if job_ids is None else [job_id for job_id in map(_normalize_job_id, job_ids.split(",")) if job_id]
-    )
-    has_filter = status is not None or pipeline is not None
-    if has_filter == (requested_job_ids is not None) or requested_job_ids == []:
-        message = (
-            "Provide either --job JOB_ID[,JOB_ID...], "
-            "or at least one of --status (failed|pending|stalled) and --pipeline NAME."
-        )
-        raise click.UsageError(message)
+    requested_job_ids = _parse_bare_job_ids(job_ids)
 
     _configure_logging(silent=silent)
     _require_dandi_api_key()
     _require_dandi_devel()
 
     state = PipelineQueue.from_dandi(dandiset_id=dandiset_id)
-    job_ids_to_move = requested_job_ids
+    known_job_ids = {entry.job.job_id for entry in state}
+    missing_job_ids = [job_id for job_id in requested_job_ids if job_id not in known_job_ids]
     already_archived_job_ids: list[str] = []
-    if requested_job_ids is not None:
-        known_job_ids = {entry.job.job_id for entry in state}
-        missing_job_ids = [job_id for job_id in requested_job_ids if job_id not in known_job_ids]
-        if missing_job_ids:
-            # Only pay for building the archive's state when some IDs are not in the source Dandiset.
-            archived_job_ids = {entry.job.job_id for entry in PipelineQueue.from_dandi(dandiset_id=archive_dandiset_id)}
-            unknown_job_ids = [job_id for job_id in missing_job_ids if job_id not in archived_job_ids]
-            if unknown_job_ids:
-                message = (
-                    f"no job capsule in Dandiset {dandiset_id} or {archive_dandiset_id} "
-                    f"has the job ID(s) {', '.join(unknown_job_ids)}."
-                )
-                raise click.BadParameter(message, param_hint="'--job'")
-            already_archived_job_ids = missing_job_ids
-            job_ids_to_move = [job_id for job_id in requested_job_ids if job_id in known_job_ids]
+    if missing_job_ids:
+        # Only pay for building the archive's state when some IDs are not in the source Dandiset.
+        archived_job_ids = {entry.job.job_id for entry in PipelineQueue.from_dandi(dandiset_id=archive_dandiset_id)}
+        unknown_job_ids = [job_id for job_id in missing_job_ids if job_id not in archived_job_ids]
+        if unknown_job_ids:
+            message = (
+                f"no job capsule in Dandiset {dandiset_id} or {archive_dandiset_id} "
+                f"has the job ID(s) {', '.join(_bare_job_id(job_id) for job_id in unknown_job_ids)}."
+            )
+            raise click.BadParameter(message, param_hint="'--job'")
+        already_archived_job_ids = missing_job_ids
+    job_ids_to_move = [job_id for job_id in requested_job_ids if job_id in known_job_ids]
 
     archived: list[str] = []
     failures: dict[str, str] = {}
     if job_ids_to_move != []:
         try:
             archived = state.archive_capsules(
-                status=status,
-                pipeline=pipeline,
                 job_ids=job_ids_to_move,
                 dandiset_id=dandiset_id,
                 archive_dandiset_id=archive_dandiset_id,
@@ -920,7 +927,6 @@ def _archive_add_command(
             archived = error.archived
             failures = error.failures
 
-    description = " ".join(part for part in (status, pipeline, "job") if part is not None)
     if not silent:
         if already_archived_job_ids:
             _styled_echo(
@@ -929,20 +935,20 @@ def _archive_add_command(
                 color="yellow",
             )
             for job_id in already_archived_job_ids:
-                _styled_echo(text=f"  {job_id}", color="yellow")
+                _styled_echo(text=f"  {_bare_job_id(job_id)}", color="yellow")
         if archived:
-            _styled_echo(text=f"\nArchived {len(archived)} {description} capsule(s):", color="green")
+            _styled_echo(text=f"\nArchived {len(archived)} job capsule(s):", color="green")
             for capsule_path in archived:
                 _styled_echo(text=f"  {capsule_path}", color="green")
         elif not failures and not already_archived_job_ids:
-            _styled_echo(text=f"\nNo {description} capsules to archive.", color="yellow")
+            _styled_echo(text="\nNo job capsules to archive.", color="yellow")
 
     if failures:
-        lines = [f"\nFailed to archive {len(failures)} {description} capsule(s). Their sources were left in place:"]
+        lines = [f"\nFailed to archive {len(failures)} job capsule(s). Their sources were left in place:"]
         for capsule_path, error_message in failures.items():
             lines.append(f"  {capsule_path}")
             lines.extend(f"    {line}" for line in error_message.splitlines())
-        failed_job_ids = ",".join(capsule_path.rsplit("/", maxsplit=1)[-1] for capsule_path in failures)
+        failed_job_ids = ",".join(_bare_job_id(capsule_path.rsplit("/", maxsplit=1)[-1]) for capsule_path in failures)
         retry_command = f"dandicompute archive add --job {failed_job_ids}"
         if dandiset_id != _JOB_CAPSULES_DANDISET_ID:
             retry_command += f" --dandiset-id {dandiset_id}"

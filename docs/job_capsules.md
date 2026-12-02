@@ -117,9 +117,9 @@ stateDiagram-v2
     stalled --> failed: a log appears<br/>(logs/ holds a file)
     failed --> successful: outputs appear<br/>(derivatives/ exists, no failed step in trace.txt)
     pending --> [*]: clean --unsubmitted<br/>(deleted)
-    pending --> archived: archive add --status pending
-    stalled --> archived: archive add --status stalled
-    failed --> archived: archive add --status failed
+    pending --> archived: archive add --job ID
+    stalled --> archived: archive add --job ID
+    failed --> archived: archive add --job ID
     archived --> [*]
     successful --> [*]
 ```
