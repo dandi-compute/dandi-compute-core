@@ -149,9 +149,10 @@ def record_blob_copy(
     key: str,
     local_path: str | pathlib.Path,
     copied_after: datetime.datetime,
-    ledger_path: pathlib.Path = BLOB_COPIES_PATH,
+    ledger_path: pathlib.Path | None = None,
 ) -> None:
     """Append one copy the blob backup just made to the ledger. A failure is printed, not raised."""
+    ledger_path = ledger_path or BLOB_COPIES_PATH
     row = {
         "copied_after": format_time(copied_after),
         "copied_before": format_time(datetime.datetime.now(tz=datetime.timezone.utc)),
@@ -167,7 +168,7 @@ def record_blob_copy(
 
 
 @beartype.beartype
-def copy_and_record(*, command: str, ledger_path: pathlib.Path = BLOB_COPIES_PATH) -> int:
+def copy_and_record(*, command: str, ledger_path: pathlib.Path | None = None) -> int:
     """
     Run an ``s5cmd cp`` command, pass its output on as it comes, and record each blob it reports copying.
 
@@ -200,9 +201,7 @@ def _read_rows(path: pathlib.Path, /, *, columns: tuple[str, ...]):
 
 
 @beartype.beartype
-def backfill_blob_copies(
-    *, log_directory: pathlib.Path = BACKUP_LOG_DIRECTORY, ledger_path: pathlib.Path = BLOB_COPIES_PATH
-) -> int:
+def backfill_blob_copies(*, log_directory: pathlib.Path | None = None, ledger_path: pathlib.Path | None = None) -> int:
     """
     Add to the ledger the copies the blob backup's task logs name that it does not hold yet.
 
@@ -210,8 +209,10 @@ def backfill_blob_copies(
     the same key for the same job, so running this again adds nothing. Its time is between the task's last
     ``starting backup_blobs task`` line before it and the log's last change.
 
-    Returns how many copies were added.
+    Returns how many copies were added. The logs and the ledger default to their places on the cluster.
     """
+    log_directory = log_directory or BACKUP_LOG_DIRECTORY
+    ledger_path = ledger_path or BLOB_COPIES_PATH
     held = set()
     if ledger_path.exists():
         held = {(row["key"], row["job"]) for row in _read_rows(ledger_path, columns=_COLUMNS)}

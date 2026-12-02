@@ -209,18 +209,17 @@ def _copies_report(days: float = 3.0, shown: int = 20, repeats_path: pathlib.Pat
     "--logs",
     "log_directory",
     type=click.Path(exists=True, file_okay=False, path_type=pathlib.Path),
-    default=pathlib.Path("/orcd/data/dandi/001/backup/logs"),
-    show_default=True,
-    help="The directory of the blob backup's task logs.",
+    default=None,
+    help="The directory of the blob backup's task logs. [default: /orcd/data/dandi/001/backup/logs]",
 )
-def _copies_backfill(log_directory: pathlib.Path = pathlib.Path("/orcd/data/dandi/001/backup/logs")) -> None:
+def _copies_backfill(log_directory: pathlib.Path | None = None) -> None:
     """
     Add to the ledger the copies the blob backup's task logs name that it does not hold yet.
 
     For the copies made before the blob backup recorded them itself. Running it again adds nothing.
     """
     added = backfill_blob_copies(log_directory=log_directory)
-    click.echo(f"Added {added} copies from the logs in {log_directory} to the ledger of blob copies.")
+    click.echo(f"Added {added} copies from the blob backup's logs to the ledger of blob copies.")
 
 
 # dandicompute backup pending-deletions

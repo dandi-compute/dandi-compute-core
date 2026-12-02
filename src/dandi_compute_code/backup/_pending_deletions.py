@@ -414,7 +414,7 @@ def overdue_report(pending, days, overdue_days, now, shown=10):
 @beartype.beartype
 def report_pending_deletions(
     *,
-    record_path: pathlib.Path = NOT_IN_BUCKET_RECORD_PATH,
+    record_path: pathlib.Path | None = None,
     grace_days: float | None = None,
     overdue_days: float | None = None,
     list_directory: pathlib.Path | None = None,
@@ -425,7 +425,7 @@ def report_pending_deletions(
 
     Returns the exit status: 1 when a blob is overdue, 2 when the record cannot be read for that check, else 0.
     """
-    record = str(record_path)
+    record = str(record_path or NOT_IN_BUCKET_RECORD_PATH)
     if grace_days is not None:
         days, source = grace_days, "given"
     else:
