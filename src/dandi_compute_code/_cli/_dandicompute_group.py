@@ -6,6 +6,7 @@ import re
 import beartype
 import click
 
+from ._backup_group import _backup_group
 from ._clean_work_directory import clean_work_directory
 from ._styled_echo import _styled_echo
 from .._base_directory import _DEFAULT_BASE_DIRECTORY
@@ -68,6 +69,9 @@ def _require_dandi_devel() -> None:
 def _dandicompute_group():
     """Run compute workflows and job management tasks for DANDI assets."""
     pass
+
+
+_dandicompute_group.add_command(_backup_group)
 
 
 # dandicompute clean [OPTIONS]

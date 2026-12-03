@@ -19,7 +19,7 @@ def base_directory(tmp_path: pathlib.Path) -> pathlib.Path:
 
 @pytest.fixture
 def blob_partitions_spec() -> dict[str, object]:
-    """A stand-in for simple-s3-backup's ``partitions.json``, so tests do not depend on its current values."""
+    """A stand-in for the backup's ``partitions.json``, so tests do not depend on its current values."""
     spec = {
         "mirror_root": "/orcd/data/dandi",
         "partitions": ["001", "002"],
@@ -30,19 +30,18 @@ def blob_partitions_spec() -> dict[str, object]:
     return spec
 
 
-# Anything that resolves a blob path loads simple-s3-backup's partitions.json, from the cluster
-# checkout or GitHub. Every test gets the stand-in spec at the cluster path instead, so tests need
-# neither; the loader's cache is cleared around each test so a patched spec never leaks.
+# Anything that resolves a blob path loads the backup's partitions.json. Every test gets the stand-in
+# spec instead. The loader's cache is cleared around each test so a patched spec never leaks.
 @pytest.fixture(autouse=True)
-def cluster_partitions_spec_path(
+def partitions_spec_path(
     tmp_path_factory: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
     blob_partitions_spec: dict[str, object],
 ) -> pathlib.Path:
     # Kept out of `tmp_path`, which tests list or fill themselves.
-    spec_path = tmp_path_factory.mktemp("simple-s3-backup") / "partitions.json"
+    spec_path = tmp_path_factory.mktemp("backup") / "partitions.json"
     spec_path.write_text(json.dumps(blob_partitions_spec))
-    monkeypatch.setattr(_blob_mirror, "_CLUSTER_PARTITIONS_SPEC_PATH", spec_path)
+    monkeypatch.setattr(_blob_mirror, "_PARTITIONS_SPEC_PATH", spec_path)
     _blob_mirror._load_partitions_spec.cache_clear()
     yield spec_path
     _blob_mirror._load_partitions_spec.cache_clear()

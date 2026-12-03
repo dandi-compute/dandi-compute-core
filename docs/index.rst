@@ -25,6 +25,7 @@ New here? Start with the :doc:`overview`, then read :doc:`setup` to get it runni
    :caption: Operations
 
    infrastructure
+   backup
 
 .. toctree::
    :maxdepth: 1
