@@ -7,6 +7,7 @@
 #SBATCH --time={{ time_limit }}
 #SBATCH --array={{ array_specification }}
 #SBATCH --open-mode=append
+#SBATCH --requeue
 {% if signal %}#SBATCH --signal={{ signal }}
 {% endif %}
 set -euo pipefail
@@ -90,6 +91,13 @@ while kill -0 "$CAPSULE_PID" 2>/dev/null; do
     CAPSULE_STATUS=0
     wait "$CAPSULE_PID" || CAPSULE_STATUS=$?
 done
+# A capsule cut off by its time limit or by preemption may have this task requeued, and exits 75
+# once it has. Its working tree is kept for the next attempt, which runs it again under the same
+# claim and appends to the same logs.
+if [ "$CAPSULE_STATUS" -eq 75 ]; then
+    echo "Capsule ${CODE_DIR_PATH} stopped for a requeue of this task; it resumes when SLURM runs the task again."
+    exit "$CAPSULE_STATUS"
+fi
 if [ "$CAPSULE_STATUS" -ne 0 ]; then
     echo "Capsule ${CODE_DIR_PATH} exited with status ${CAPSULE_STATUS}."
     exit "$CAPSULE_STATUS"

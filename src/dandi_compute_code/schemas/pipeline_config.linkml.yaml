@@ -70,6 +70,17 @@ classes:
         inlined_as_list: false
         required: false
 
+      max_new_capsules_per_day:
+        description: >-
+          Upper bound on the number of new job capsules formed for this pipeline per UTC
+          day. Capsules the live queue state shows as created earlier the same day count
+          against it, so creation may run several times a day without exceeding it. Omit
+          it for no daily cap. It limits capsule creation only. Dispatch to SLURM is
+          governed by `dispatch`.
+        range: integer
+        minimum_value: 1
+        required: false
+
       dispatch:
         description: >-
           Settings for the single SLURM array job that runs this pipeline's job

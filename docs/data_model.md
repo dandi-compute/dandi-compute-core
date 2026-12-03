@@ -38,6 +38,7 @@ erDiagram
     PIPELINE {
         string name PK "e.g. aind+ephys, lfp"
         string_list params "registry keys to form capsules for"
+        int max_new_capsules_per_day "creation cap per UTC day, none if omitted"
     }
     ASSET_OVERRIDE {
         string asset_id PK "content ID"
@@ -75,6 +76,8 @@ erDiagram
 ```
 
 `asset_overrides` is validated when the configuration loads, but capsule formation does not consult it yet. An asset listed there with a null override is still processed.
+
+`max_new_capsules_per_day` caps how many capsules `jobs create` forms for the pipeline per UTC day. `lfp` is capped at 2. A pipeline that omits it has no daily cap. See [Keep the queue full](setup.md#keep-the-queue-full).
 
 `excluded_dandisets` lists Dandisets whose data a pipeline cannot process. Each entry maps a Dandiset ID to the reason, usually the URL of the issue that reports the problem. A qualifying asset used in a listed Dandiset gets no capsules from `jobs create`. Content IDs requested explicitly are not filtered. Dandisets 000897 and 001275 are excluded from both pipelines, because their raw ElectricalSeries hold int16 bytes in a float64 dataset ([qualifying-aind-content-ids#84](https://github.com/dandi-cache/qualifying-aind-content-ids/issues/84)).
 

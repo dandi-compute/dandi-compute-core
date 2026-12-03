@@ -20,6 +20,7 @@
         },
         "lfp": {
             "params": ["default"],
+            "max_new_capsules_per_day": 2,
             "asset_overrides": {"048d1ee9-83b7-491f-8f02-1ca615b1d455": null},
             "excluded_dandisets": {
                 "000897": "https://github.com/dandi-cache/qualifying-aind-content-ids/issues/84",
