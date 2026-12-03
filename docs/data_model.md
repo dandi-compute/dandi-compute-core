@@ -38,6 +38,7 @@ erDiagram
     PIPELINE {
         string name PK "e.g. aind+ephys, lfp"
         string_list params "registry keys to form capsules for"
+        int max_new_capsules_per_day "creation cap per UTC day, none if omitted"
     }
     ASSET_OVERRIDE {
         string asset_id PK "content ID"
@@ -70,6 +71,8 @@ erDiagram
 ```
 
 `asset_overrides` is validated when the configuration loads, but capsule formation does not consult it yet. An asset listed there with a null override is still processed.
+
+`max_new_capsules_per_day` caps how many capsules `jobs create` forms for the pipeline per UTC day. `lfp` is capped at 2. A pipeline that omits it has no daily cap. See [Keep the queue full](setup.md#keep-the-queue-full).
 
 `params` lists the parameter sets each asset is given a capsule for. For `aind+ephys` those are one per spike sorter: `default` (Kilosort 4), `dartsort` and `lupin`. `params_dispatch` names the ones run by a dispatcher of their own, which is how `lupin`, a CPU sorter, runs more capsules at once than the GPU sorters. See [Array dispatch](dispatch.md).
 
