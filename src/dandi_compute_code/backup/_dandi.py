@@ -1,10 +1,15 @@
+import datetime
 import pathlib
+import shlex
 import shutil
+import tempfile
+import urllib.error
+import xml.etree.ElementTree
 
 import beartype
 
 from ._blob_copies import copy_and_record
-from ._checksums import is_checksum_cache
+from ._checksums import _BUCKET, S3Object, _local_blob_paths, is_checksum_cache, list_s3_objects
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, ZARR_HEAD_TO_PARTITION
 from ._utils import _deploy_subprocess
 
@@ -29,25 +34,90 @@ def backup_dandi_nonblobs() -> None:
 
 
 @beartype.beartype
-def backup_dandi_blobs(task_id: int) -> None:
+def backup_dandi_blobs(task_id: int, /) -> None:
+    """
+    Copy each blob of the head ``task_id`` that the mirror lacks, or holds at another size than the bucket's.
+
+    Each of the head's 256 prefixes is listed anonymously, about one request per 1000 blobs, and compared
+    with the mirror by size. Only the blobs to copy are handed to ``s5cmd run``, so a prefix the mirror
+    already holds whole costs no s5cmd at all. ``s5cmd cp --if-size-differ`` sent one HEAD request for every
+    blob of the bucket, every day, for the few it then copied.
+    """
     partition = BLOBS_HEAD_TO_PARTITION[task_id]
     blobs_backup_directory = _blobs_directory(partition=partition)
 
     top_blob_hexcode = f"{task_id:01x}"
+    listed = to_copy = 0
     for sub_blob_hexcode_1 in range(16):
         for sub_blob_hexcode_2 in range(16):
             blob_subdirectory = f"{top_blob_hexcode}{sub_blob_hexcode_1:01x}{sub_blob_hexcode_2:01x}"
-            source = f"s3://dandiarchive/blobs/{blob_subdirectory}/*"
-            destination = f"{blobs_backup_directory}/{blob_subdirectory}/"
-            # Size alone: blobs never change once uploaded, and s5cmd lets the last condition decide, so
-            # with --if-source-newer the newer local mtime would keep a truncated copy forever.
-            command = f"s5cmd cp --if-size-differ {source} {destination}"
-            # s5cmd prints a `cp s3://dandiarchive/blobs/... <local path>` line for each object it copies,
-            # and none for one it skips. Each goes on to the task's log, for Check backup to count the
-            # blobs copied, and into the ledger of blob copies, which is kept for good.
-            # Flushed first, so that each command comes before its output.
-            print(command, flush=True)
-            copy_and_record(command=command)
+            prefix_directory = blobs_backup_directory / blob_subdirectory
+            try:
+                s3_objects = list_s3_objects(prefix=f"blobs/{blob_subdirectory}/")
+            except (urllib.error.URLError, TimeoutError, ConnectionError, xml.etree.ElementTree.ParseError) as error:
+                print(f"[NOT LISTED] blobs/{blob_subdirectory}/: {error}; copying it as s5cmd compares it", flush=True)
+                _copy_prefix_with_s5cmd_comparison(prefix_directory)
+                continue
+
+            blobs = _blobs_to_copy(s3_objects=s3_objects, prefix_directory=prefix_directory)
+            listed += len(s3_objects)
+            to_copy += len(blobs)
+            if blobs:
+                _copy_blobs(blobs, prefix=blob_subdirectory)
+        print(
+            f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} listed through {top_blob_hexcode}{sub_blob_hexcode_1:01x}f:"
+            f" {listed} blobs in the bucket, {to_copy} of them missing from the mirror or of another size",
+            flush=True,
+        )
+
+
+@beartype.beartype
+def _blobs_to_copy(*, s3_objects: list[S3Object], prefix_directory: pathlib.Path) -> list[tuple[str, pathlib.Path]]:
+    """The key and local path of each listed blob the mirror lacks, or holds at another size."""
+    local_blob_paths = _local_blob_paths(prefix_directory)
+    blobs = []
+    for s3_object in s3_objects:
+        blob_path = local_blob_paths.get(s3_object.key)
+        if blob_path is not None:
+            try:
+                if blob_path.stat().st_size == s3_object.size:
+                    continue
+            except FileNotFoundError:
+                pass
+        else:
+            blob_path = prefix_directory.parent / s3_object.key.removeprefix("blobs/")
+        blobs.append((s3_object.key, blob_path))
+    return blobs
+
+
+@beartype.beartype
+def _copy_blobs(blobs: list[tuple[str, pathlib.Path]], /, *, prefix: str) -> None:
+    """
+    Copy these blobs with one ``s5cmd run``, which prints ``cp s3://... <path>`` for each, as ``cp`` does.
+
+    Without ``--if-size-differ`` its ``cp`` sends no HEAD request, and a source without a wildcard is not
+    listed either.
+    """
+    with tempfile.NamedTemporaryFile(mode="w", prefix=f"backup-blobs-{prefix}-", suffix=".txt") as command_file:
+        for key, blob_path in blobs:
+            source = shlex.quote(f"s3://{_BUCKET}/{key}")
+            command_file.write(f"cp --raw {source} {shlex.quote(str(blob_path))}\n")
+        command_file.flush()
+        command = f"s5cmd run {command_file.name}"
+        # Flushed first, so that each command comes before its output.
+        print(f"{command}  # {len(blobs)} blobs of blobs/{prefix}/", flush=True)
+        copy_and_record(command=command)
+
+
+@beartype.beartype
+def _copy_prefix_with_s5cmd_comparison(prefix_directory: pathlib.Path, /) -> None:
+    """Copy one prefix as before its listing was compared here, for when listing it fails."""
+    source = f"s3://{_BUCKET}/blobs/{prefix_directory.name}/*"
+    # Size alone: blobs never change once uploaded, and s5cmd lets the last condition decide, so
+    # with --if-source-newer the newer local mtime would keep a truncated copy forever.
+    command = f"s5cmd cp --if-size-differ {source} {prefix_directory}/"
+    print(command, flush=True)
+    copy_and_record(command=command)
 
 
 _BLOBS_SUBPATH = "s3dandiarchive/blobs"

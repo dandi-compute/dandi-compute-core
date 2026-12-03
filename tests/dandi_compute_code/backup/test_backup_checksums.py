@@ -716,23 +716,6 @@ def test_recent_files_not_in_the_bucket_are_left_for_the_next_run(mirror, monkey
     assert not _checksums.NOT_IN_BUCKET_RECORD_PATH.exists()
 
 
-def test_backup_dandi_blobs_copies_on_size_alone(monkeypatch):
-    from dandi_compute_code.backup import _dandi
-
-    commands = []
-
-    def copy_and_record(*, command):
-        commands.append(command)
-        return 0
-
-    monkeypatch.setattr(_dandi, "copy_and_record", copy_and_record)
-    _dandi.backup_dandi_blobs(task_id=2)
-
-    assert len(commands) == 256
-    assert all(command.startswith("s5cmd cp --if-size-differ s3://dandiarchive/blobs/2") for command in commands)
-    assert not any("--if-source-newer" in command for command in commands)
-
-
 def test_deploy_subprocess_without_capture_writes_output_as_it_goes(capfd):
     from dandi_compute_code.backup._utils import _deploy_subprocess
 

@@ -51,6 +51,15 @@ is preempted is requeued and starts again from its first prefix, also losing the
 which is now the main reason a large blob is downloaded more than once. A task waits up to 15 minutes for
 its head's lock, which a task SLURM has just killed may still hold, and fails if it does not get it.
 
+Each task decides what to copy itself. It lists each of its head's 256 prefixes in the bucket anonymously.
+That takes about one request per 1000 blobs. It then compares the size of each listed blob with the mirror's
+copy. Only the blobs the mirror lacks, or holds at another size, go to one `s5cmd run` per prefix. A prefix
+the mirror already holds whole does not start s5cmd at all. s5cmd still prints a `cp s3://... <path>` line
+for each blob it copies, and still downloads into a temporary file. Until December 2026 the task ran
+`s5cmd cp --if-size-differ` on each prefix instead. That sends a HEAD request for every blob in the bucket,
+close to a million a day, to copy a few hundred. When a prefix cannot be listed, the task still copies that
+prefix the old way.
+
 `verify_blobs_backup_deployment.sh` runs `dandicompute backup verify-blobs` every morning at 11:30. It lists
 directories only, so it can run while the blob array is still copying. It fails, and the Check backup
 workflow emails its log's tail, when a blob head is missing from its assigned partition or misplaced on
@@ -130,7 +139,7 @@ complete copy, so no data is lost; anything not yet fully copied is reported and
 
 ## Verifying the content of the blob mirror
 
-The blob backup copies with `s5cmd cp --if-size-differ`, which compares only sizes (blobs never change
+The blob backup copies a blob only when the mirror lacks it or holds it at another size (blobs never change
 once uploaded, so a truncated copy is copied again): a copy of the right size with the wrong content is
 never replaced. `verify-checksums` compares the content of every mirrored blob with its object in the
 bucket, one head (first hex digit) at a time:
@@ -232,7 +241,7 @@ copied once, ever. As it copies, `dandicompute backup blobs` records each blob s
 
 | Column | What it holds |
 |---|---|
-| `copied_after`, `copied_before` | When it was copied, in UTC: the start of the `s5cmd cp` of its prefix, and the moment s5cmd reported it |
+| `copied_after`, `copied_before` | When it was copied, in UTC: the start of the s5cmd command that copied it, and the moment s5cmd reported it |
 | `key` | The blob's key in the bucket, `blobs/...` |
 | `job` | The SLURM array job and task, `{array job}_{task}`, or `manual` |
 | `size` | The size of the local copy once copied, empty when it could not be read |
