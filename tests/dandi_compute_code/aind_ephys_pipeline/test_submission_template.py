@@ -170,7 +170,7 @@ def _calls(file_path: pathlib.Path, /) -> list[str]:
         pytest.param(signal.SIGUSR1, _IN_ARRAY_TASK, _RUNNING, ["requeue 100_1"], id="time-limit-in-array-task"),
         pytest.param(
             signal.SIGUSR1,
-            {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "2"},
+            {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "5"},
             _RUNNING,
             ["requeue 100_1"],
             id="time-limit-on-last-requeue",
@@ -231,13 +231,13 @@ def test_submission_script_requeues_a_run_cut_off_by_its_time_limit_or_preemptio
     ("stop_signal", "slurm_environment", "show_job", "requeue_status"),
     [
         pytest.param(
-            signal.SIGUSR1, {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "3"}, _RUNNING, "0", id="time-limit-past-the-cap"
+            signal.SIGUSR1, {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "6"}, _RUNNING, "0", id="time-limit-past-the-cap"
         ),
         pytest.param(signal.SIGUSR1, _IN_ARRAY_TASK, _RUNNING, "1", id="time-limit-requeue-refused"),
         pytest.param(signal.SIGUSR1, {}, _RUNNING, "0", id="time-limit-outside-slurm"),
         pytest.param(signal.SIGTERM, _IN_ARRAY_TASK, _CANCELLED, "0", id="cancelled"),
         pytest.param(
-            signal.SIGTERM, {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "3"}, _PREEMPTED, "0", id="preempted-past-the-cap"
+            signal.SIGTERM, {**_IN_ARRAY_TASK, "SLURM_RESTART_COUNT": "6"}, _PREEMPTED, "0", id="preempted-past-the-cap"
         ),
         pytest.param(signal.SIGTERM, _IN_ARRAY_TASK, _PREEMPTED, "1", id="preempted-requeue-refused"),
         pytest.param(signal.SIGTERM, _IN_ARRAY_TASK, "", "0", id="stopped-without-scontrol-answer"),
