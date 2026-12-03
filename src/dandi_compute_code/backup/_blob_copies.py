@@ -1,12 +1,12 @@
 """
 The ledger of every blob the blob backup copied, kept for good, and the report of blobs copied twice.
 
-The blob backup copies a blob only when the mirror has no copy of the bucket's size (``s5cmd cp
---if-size-differ``), so each blob should be copied once, ever. As it copies, it appends one line per
-blob to the ledger (``BLOB_COPIES_PATH``), with these tab-separated columns:
+The blob backup copies a blob only when the mirror has no copy of the bucket's size, so each blob should
+be copied once, ever. As it copies, it appends one line per blob to the ledger (``BLOB_COPIES_PATH``),
+with these tab-separated columns:
 
 - ``copied_after`` and ``copied_before``: when it was copied, in UTC. For a copy recorded as it was
-  made, that is the start of the ``s5cmd cp`` of its prefix and the moment s5cmd reported it.
+  made, that is the start of the s5cmd command that copied it and the moment s5cmd reported it.
 - ``key``: the blob's key in the bucket, ``blobs/...``.
 - ``job``: the SLURM array job and task, ``{array job}_{task}``, or ``manual``.
 - ``size``: the size of the local copy once copied, empty when it could not be read.
@@ -170,7 +170,7 @@ def record_blob_copy(
 @beartype.beartype
 def copy_and_record(*, command: str, ledger_path: pathlib.Path | None = None) -> int:
     """
-    Run an ``s5cmd cp`` command, pass its output on as it comes, and record each blob it reports copying.
+    Run an s5cmd command, pass its output on as it comes, and record each blob it reports copying.
 
     Returns the command's exit status.
     """

@@ -1,7 +1,7 @@
 """
 Verifying the content of the blob mirror against the S3 bucket.
 
-The blob backup copies with ``s5cmd cp --if-size-differ``, which compares only sizes, so a copy of
+The blob backup copies a blob only when the mirror lacks it or holds it at another size, so a copy of
 the right size with the wrong content is never replaced. This checks the content of every mirrored
 blob against the ETag of its object in the bucket.
 
@@ -563,7 +563,7 @@ def _delete_copy(
     """
     Delete a copy that does not match, and its cached checksum, so the next blob backup copies it afresh.
 
-    Whatever the conditions of that backup's ``s5cmd cp``, it copies a blob that is missing, while a copy of the
+    The backup copies a blob that is missing, while a copy of the
     right size with the wrong content can stay as it is.
     """
     try:

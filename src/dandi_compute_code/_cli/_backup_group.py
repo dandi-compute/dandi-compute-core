@@ -60,7 +60,7 @@ def _backup_blobs(task_id: int) -> None:
     """
     Backup DANDI blob directories correspond to the `task_id`.
     """
-    backup_dandi_blobs(task_id=task_id)
+    backup_dandi_blobs(task_id)
 
 
 # dandicompute backup zarr <int>
