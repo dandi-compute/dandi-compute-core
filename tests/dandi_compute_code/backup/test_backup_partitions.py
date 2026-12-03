@@ -126,7 +126,6 @@ def test_build_blob_heads_json():
 
 
 def test_update_display_writes_blob_heads(tmp_path, monkeypatch):
-    (tmp_path / "data").mkdir()
     monkeypatch.setattr(_display, "STATUS_DIRECTORY", tmp_path)
     monkeypatch.setattr(_display, "_load_data", lambda use_cache: _dashboard_data())
 

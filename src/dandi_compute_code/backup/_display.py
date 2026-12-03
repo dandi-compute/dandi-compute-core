@@ -14,8 +14,9 @@ from ._dandi import blob_head_placement, count_blob_head_subdirectories
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS
 from ._utils import _deploy_subprocess, _get_today
 
-#: The checkout of dandi/backup-status, which the dashboard job commits and pushes.
-STATUS_DIRECTORY = MIRROR_ROOT / "001" / "backup" / "backup-status"
+#: Where the dashboard job writes the dashboard, which the runner of DANDI Compute publishes to the
+#: backup-status branch of its global logs.
+STATUS_DIRECTORY = MIRROR_ROOT / "001" / "backup" / "status"
 
 #: The partition that holds everything in the bucket but blobs and Zarr.
 _NONBLOBS_PARTITION = "001"
@@ -36,7 +37,7 @@ _CACHE_KEYS = (
 @beartype.beartype
 def update_display(use_cache: bool = True) -> None:
     """
-    Update the README file of the DANDI backup status tracking repository.
+    Write the backup's dashboard, a README with its data beside it in ``data/``, to ``STATUS_DIRECTORY``.
     """
     data = _load_data(use_cache=use_cache)
 
@@ -62,6 +63,7 @@ def update_display(use_cache: bool = True) -> None:
     ]
 
     data_directory = STATUS_DIRECTORY / "data"
+    data_directory.mkdir(parents=True, exist_ok=True)
     partitions = list(partition_to_disk)
     disk_space_json = {
         "subtitle": "Disk Space",

@@ -3,7 +3,7 @@ import json
 import pathlib
 
 # partitions.json is the single source of truth for where each head is mirrored. dandi-compute-page and the
-# backup-status dashboard read the same file, so it is kept as data rather than code.
+# Status page of dandi-compute-page reads the same file, so it is kept as data rather than code.
 PARTITIONS_SPEC = json.loads(
     importlib.resources.files("dandi_compute_code.backup").joinpath("partitions.json").read_text()
 )
