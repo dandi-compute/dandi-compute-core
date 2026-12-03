@@ -1,4 +1,4 @@
-"""Unit tests for the ``dandicompute archive add`` CLI options ``--status``, ``--pipeline`` and ``--job``."""
+"""Unit tests for the ``dandicompute archive add --job`` CLI."""
 
 import os
 import pathlib
@@ -15,6 +15,8 @@ from dandi_compute_code.queue import CapsuleArchiveError, PipelineQueue
 _GROUP = "dandi_compute_code._cli._dandicompute_group"
 _MOVABLE_JOB_ID = "job-240101aa0003"
 _ARCHIVED_JOB_ID = "job-240101aa000a"
+_MOVABLE_BARE_JOB_ID = _MOVABLE_JOB_ID.removeprefix("job-")
+_ARCHIVED_BARE_JOB_ID = _ARCHIVED_JOB_ID.removeprefix("job-")
 
 
 def _states_by_dandiset_id(*, source: PipelineQueue, archive: PipelineQueue) -> Callable[..., PipelineQueue]:
@@ -27,96 +29,24 @@ def _states_by_dandiset_id(*, source: PipelineQueue, archive: PipelineQueue) -> 
 
 
 @pytest.mark.ai_generated
-@pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_cli_archive_capsules_fails_without_api_key(status: str, base_directory: pathlib.Path) -> None:
-    """CLI errors immediately when DANDI_API_KEY is missing."""
-    runner = CliRunner()
-    env_without_key = {key: value for key, value in os.environ.items() if key != "DANDI_API_KEY"}
-
-    with mock.patch.dict(os.environ, env_without_key, clear=True):
-        result = runner.invoke(
-            _dandicompute_group, ["archive", "add", "--status", status, "--base", str(base_directory)]
-        )
-
-    assert result.exit_code != 0
-    assert "DANDI_API_KEY" in result.output
-
-
-@pytest.mark.ai_generated
-def test_cli_archive_capsules_rejects_unknown_status() -> None:
-    """CLI rejects a --status value other than 'failed'/'pending'/'stalled' before touching the queue."""
-    runner = CliRunner()
-
-    with mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key"}):
-        result = runner.invoke(_dandicompute_group, ["archive", "add", "--status", "successful"])
-
-    assert result.exit_code != 0
-    assert "Invalid value for '--status'" in result.output
-
-
-@pytest.mark.ai_generated
-def test_cli_archive_capsules_fails_without_dandi_devel(base_directory: pathlib.Path) -> None:
-    """CLI errors when DANDI_DEVEL is missing, since archive_capsules relies on `dandi upload`'s devel-only flags."""
-    runner = CliRunner()
-
-    with mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key"}, clear=True):
-        result = runner.invoke(
-            _dandicompute_group, ["archive", "add", "--status", "failed", "--base", str(base_directory)]
-        )
-
-    assert result.exit_code != 0
-    assert "DANDI_DEVEL" in result.output
-
-
-@pytest.mark.ai_generated
-@pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_cli_archive_capsules_invokes_archive_capsules_with_defaults(status: str, base_directory: pathlib.Path) -> None:
-    """dandicompute archive add --status calls PipelineQueue.archive_capsules with the default Dandiset IDs."""
+def test_cli_archive_forwards_custom_dandiset_ids(
+    example_pipeline_queue: PipelineQueue, base_directory: pathlib.Path
+) -> None:
+    """dandicompute archive add forwards --dandiset-id, --archive-dandiset-id, --base and --test."""
     runner = CliRunner()
 
     with (
         mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key", "DANDI_DEVEL": "1"}),
-        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
+        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi", return_value=example_pipeline_queue) as mock_from_dandi,
+        mock.patch.object(PipelineQueue, "archive_capsules", return_value=["derivatives/a"]) as mock_archive,
     ):
-        mock_archive = mock_from_dandi.return_value.archive_capsules
-        mock_archive.return_value = ["derivatives/example-capsule"]
-        result = runner.invoke(
-            _dandicompute_group, ["archive", "add", "--status", status, "--base", str(base_directory)]
-        )
-
-    assert result.exit_code == 0, result.output
-    assert f"Archived 1 {status} job capsule(s)" in result.output
-    assert "derivatives/example-capsule" in result.output
-    mock_from_dandi.assert_called_once_with(dandiset_id=_JOB_CAPSULES_DANDISET_ID)
-    mock_archive.assert_called_once_with(
-        status=status,
-        pipeline=None,
-        job_ids=None,
-        dandiset_id=_JOB_CAPSULES_DANDISET_ID,
-        archive_dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
-        base_directory=base_directory,
-        test=False,
-    )
-
-
-@pytest.mark.ai_generated
-def test_cli_archive_capsules_forwards_custom_dandiset_ids(base_directory: pathlib.Path) -> None:
-    """dandicompute archive add --status forwards --dandiset-id/--archive-dandiset-id and other options."""
-    runner = CliRunner()
-
-    with (
-        mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key", "DANDI_DEVEL": "1"}),
-        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
-    ):
-        mock_archive = mock_from_dandi.return_value.archive_capsules
-        mock_archive.return_value = ["derivatives/example-capsule"]
         result = runner.invoke(
             _dandicompute_group,
             [
                 "archive",
                 "add",
-                "--status",
-                "failed",
+                "--job",
+                _MOVABLE_BARE_JOB_ID,
                 "--dandiset-id",
                 "000123",
                 "--archive-dandiset-id",
@@ -130,9 +60,7 @@ def test_cli_archive_capsules_forwards_custom_dandiset_ids(base_directory: pathl
     assert result.exit_code == 0, result.output
     mock_from_dandi.assert_called_once_with(dandiset_id="000123")
     mock_archive.assert_called_once_with(
-        status="failed",
-        pipeline=None,
-        job_ids=None,
+        job_ids=[_MOVABLE_JOB_ID],
         dandiset_id="000123",
         archive_dandiset_id="000456",
         base_directory=base_directory,
@@ -141,90 +69,30 @@ def test_cli_archive_capsules_forwards_custom_dandiset_ids(base_directory: pathl
 
 
 @pytest.mark.ai_generated
-@pytest.mark.parametrize("status", ["failed", "pending", "stalled"])
-def test_cli_archive_capsules_reports_nothing_to_archive(status: str, base_directory: pathlib.Path) -> None:
-    """dandicompute archive add --status reports when there are no matching capsules to archive."""
-    runner = CliRunner()
-
-    with (
-        mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key", "DANDI_DEVEL": "1"}),
-        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
-    ):
-        mock_archive = mock_from_dandi.return_value.archive_capsules
-        mock_archive.return_value = []
-        result = runner.invoke(
-            _dandicompute_group, ["archive", "add", "--status", status, "--base", str(base_directory)]
-        )
-
-    assert result.exit_code == 0, result.output
-    assert f"No {status} job capsules to archive" in result.output
-    mock_archive.assert_called_once_with(
-        status=status,
-        pipeline=None,
-        job_ids=None,
-        dandiset_id=_JOB_CAPSULES_DANDISET_ID,
-        archive_dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
-        base_directory=base_directory,
-        test=False,
-    )
-
-
-@pytest.mark.ai_generated
 @pytest.mark.parametrize(
-    ("extra_arguments", "expected_status", "expected_message"),
+    ("arguments", "expected_message"),
     [
-        pytest.param([], None, "Archived 1 lfp job capsule(s)", id="pipeline_only"),
+        pytest.param([], "Missing option '--job'", id="no_job"),
+        pytest.param(["--status", "failed"], "No such option '--status'", id="status_removed"),
+        pytest.param(["--pipeline", "lfp"], "No such option '--pipeline'", id="pipeline_removed"),
+        pytest.param(["--job", " , ,"], "provide at least one job ID", id="blank_job_ids"),
         pytest.param(
-            ["--status", "failed"], "failed", "Archived 1 failed lfp job capsule(s)", id="pipeline_and_status"
+            ["--job", "240101aa0003,job-240101aa000a"],
+            "drop the 'job-' prefix from job-240101aa000a (e.g. '240101aa000a')",
+            id="prefixed",
         ),
+        pytest.param(
+            ["--job", "240101aa0003,240101aa00,240101AA0003,240101aa0003-x"],
+            "240101aa00, 240101AA0003, 240101aa0003-x not of the form 12 lowercase hex characters",
+            id="malformed",
+        ),
+        pytest.param(["--job", "`240101aa0003`"], "`240101aa0003` not of the form", id="backticks"),
     ],
 )
-def test_cli_archive_forwards_pipeline(
-    extra_arguments: list[str], expected_status: str | None, expected_message: str, base_directory: pathlib.Path
+def test_cli_archive_rejects_invalid_job_ids(
+    arguments: list[str], expected_message: str, base_directory: pathlib.Path
 ) -> None:
-    """dandicompute archive add --pipeline forwards the pipeline, alone or alongside --status."""
-    runner = CliRunner()
-
-    with (
-        mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key", "DANDI_DEVEL": "1"}),
-        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
-    ):
-        mock_archive = mock_from_dandi.return_value.archive_capsules
-        mock_archive.return_value = ["derivatives/example-capsule"]
-        result = runner.invoke(
-            _dandicompute_group,
-            ["archive", "add", "--pipeline", "lfp", *extra_arguments, "--base", str(base_directory)],
-        )
-
-    assert result.exit_code == 0, result.output
-    assert expected_message in result.output
-    mock_archive.assert_called_once_with(
-        status=expected_status,
-        pipeline="lfp",
-        job_ids=None,
-        dandiset_id=_JOB_CAPSULES_DANDISET_ID,
-        archive_dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
-        base_directory=base_directory,
-        test=False,
-    )
-
-
-@pytest.mark.ai_generated
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        pytest.param(["--pipeline", "lfp", "--job", "job-240101aa0003"], id="pipeline_with_job"),
-        pytest.param(["--status", "failed", "--job", "job-240101aa0003"], id="status_with_job"),
-        pytest.param(
-            ["--pipeline", "lfp", "--status", "failed", "--job", "job-240101aa0003"],
-            id="pipeline_and_status_with_job",
-        ),
-        pytest.param([], id="no_selection"),
-        pytest.param(["--job", " , ,"], id="blank_job_ids"),
-    ],
-)
-def test_cli_archive_rejects_invalid_selection(arguments: list[str], base_directory: pathlib.Path) -> None:
-    """dandicompute archive add needs either job IDs or a status/pipeline filter, never both or neither."""
+    """dandicompute archive add needs --job with bare job IDs and names each bad entry before loading the queue."""
     runner = CliRunner()
 
     with (
@@ -233,8 +101,8 @@ def test_cli_archive_rejects_invalid_selection(arguments: list[str], base_direct
     ):
         result = runner.invoke(_dandicompute_group, ["archive", "add", *arguments, "--base", str(base_directory)])
 
-    assert result.exit_code != 0
-    assert "Provide either --job JOB_ID[,JOB_ID...]" in result.output
+    assert result.exit_code == 2
+    assert expected_message in " ".join(result.output.split())
     mock_from_dandi.assert_not_called()
 
 
@@ -242,11 +110,10 @@ def test_cli_archive_rejects_invalid_selection(arguments: list[str], base_direct
 @pytest.mark.parametrize(
     ("job_argument", "expected_job_ids"),
     [
-        pytest.param("job-240101aa0003", ["job-240101aa0003"], id="one"),
-        pytest.param("job-240101aa0003,job-240101aa000a", ["job-240101aa0003", "job-240101aa000a"], id="several"),
-        pytest.param(" job-240101aa0003 , job-240101aa000a, ", ["job-240101aa0003", "job-240101aa000a"], id="spaced"),
-        pytest.param("240101aa0003, 240101aa000a", ["job-240101aa0003", "job-240101aa000a"], id="without_prefix"),
-        pytest.param("240101aa0003,job-240101aa000a", ["job-240101aa0003", "job-240101aa000a"], id="mixed_prefix"),
+        pytest.param("240101aa0003", ["job-240101aa0003"], id="one"),
+        pytest.param("240101aa0003,240101aa000a", ["job-240101aa0003", "job-240101aa000a"], id="several"),
+        pytest.param(" 240101aa0003 , 240101aa000a, ", ["job-240101aa0003", "job-240101aa000a"], id="spaced"),
+        pytest.param("240101aa0003,240101aa0003", ["job-240101aa0003"], id="duplicated"),
     ],
 )
 def test_cli_archive_forwards_job_ids(
@@ -273,8 +140,6 @@ def test_cli_archive_forwards_job_ids(
     assert "Archived 2 job capsule(s)" in result.output
     mock_from_dandi.assert_called_once_with(dandiset_id=_JOB_CAPSULES_DANDISET_ID)
     mock_archive.assert_called_once_with(
-        status=None,
-        pipeline=None,
         job_ids=expected_job_ids,
         dandiset_id=_JOB_CAPSULES_DANDISET_ID,
         archive_dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
@@ -304,15 +169,15 @@ def test_cli_archive_rejects_unknown_job_ids(
                 "archive",
                 "add",
                 "--job",
-                "240101aa0003,999999ffffff,job-888888eeeeee",
+                "240101aa0003,999999ffffff,888888eeeeee",
                 "--base",
                 str(base_directory),
             ],
         )
 
     assert result.exit_code != 0
-    assert "job-999999ffffff, job-888888eeeeee" in result.output
-    assert "job-240101aa0003" not in result.output
+    assert "999999ffffff, 888888eeeeee" in result.output
+    assert "240101aa0003" not in result.output
     assert f"Dandiset {_JOB_CAPSULES_DANDISET_ID} or {_FAILED_RUNS_ARCHIVE_DANDISET_ID}" in result.output
     assert mock_from_dandi.call_args_list == [
         mock.call(dandiset_id=_JOB_CAPSULES_DANDISET_ID),
@@ -343,14 +208,14 @@ def test_cli_archive_rejects_unknown_job_ids_even_when_others_are_already_archiv
                 "archive",
                 "add",
                 "--job",
-                f"{_MOVABLE_JOB_ID},{_ARCHIVED_JOB_ID},999999ffffff",
+                f"{_MOVABLE_BARE_JOB_ID},{_ARCHIVED_BARE_JOB_ID},999999ffffff",
                 "--base",
                 str(base_directory),
             ],
         )
 
     assert result.exit_code != 0
-    assert "job-999999ffffff" in result.output
+    assert "999999ffffff" in result.output
     mock_archive.assert_not_called()
 
 
@@ -359,12 +224,12 @@ def test_cli_archive_rejects_unknown_job_ids_even_when_others_are_already_archiv
     ("job_argument", "expected_moved_job_ids", "expected_archived_message"),
     [
         pytest.param(
-            f"{_MOVABLE_JOB_ID},{_ARCHIVED_JOB_ID}",
+            f"{_MOVABLE_BARE_JOB_ID},{_ARCHIVED_BARE_JOB_ID}",
             [_MOVABLE_JOB_ID],
             "Archived 1 job capsule(s)",
             id="some_already_archived",
         ),
-        pytest.param(_ARCHIVED_JOB_ID, None, None, id="all_already_archived"),
+        pytest.param(_ARCHIVED_BARE_JOB_ID, None, None, id="all_already_archived"),
     ],
 )
 def test_cli_archive_skips_already_archived_job_ids(
@@ -394,7 +259,7 @@ def test_cli_archive_skips_already_archived_job_ids(
 
     assert result.exit_code == 0, result.output
     assert f"Skipped 1 job capsule(s) already archived in Dandiset {_FAILED_RUNS_ARCHIVE_DANDISET_ID}" in result.output
-    assert _ARCHIVED_JOB_ID in result.output
+    assert f"  {_ARCHIVED_BARE_JOB_ID}\n" in result.output
     assert "No job capsules to archive" not in result.output
     assert mock_from_dandi.call_args_list == [
         mock.call(dandiset_id=_JOB_CAPSULES_DANDISET_ID),
@@ -425,7 +290,7 @@ def test_cli_archive_moves_half_moved_capsule_normally(
         ) as mock_archive,
     ):
         result = runner.invoke(
-            _dandicompute_group, ["archive", "add", "--job", _ARCHIVED_JOB_ID, "--base", str(base_directory)]
+            _dandicompute_group, ["archive", "add", "--job", _ARCHIVED_BARE_JOB_ID, "--base", str(base_directory)]
         )
 
     assert result.exit_code == 0, result.output
@@ -453,12 +318,19 @@ def test_cli_archive_retry_command_excludes_skipped_job_ids(
     ):
         result = runner.invoke(
             _dandicompute_group,
-            ["archive", "add", "--job", f"{_MOVABLE_JOB_ID},{_ARCHIVED_JOB_ID}", "--base", str(base_directory)],
+            [
+                "archive",
+                "add",
+                "--job",
+                f"{_MOVABLE_BARE_JOB_ID},{_ARCHIVED_BARE_JOB_ID}",
+                "--base",
+                str(base_directory),
+            ],
         )
 
     assert result.exit_code == 1
     assert "Skipped 1 job capsule(s) already archived" in result.output
-    assert f"dandicompute archive add --job {_MOVABLE_JOB_ID}`" in result.output
+    assert f"dandicompute archive add --job {_MOVABLE_BARE_JOB_ID}`" in result.output
 
 
 @pytest.mark.ai_generated
@@ -480,7 +352,7 @@ def test_cli_archive_job_requires_credentials(
         mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
     ):
         result = runner.invoke(
-            _dandicompute_group, ["archive", "add", "--job", "job-240101aa0003", "--base", str(base_directory)]
+            _dandicompute_group, ["archive", "add", "--job", "240101aa0003", "--base", str(base_directory)]
         )
 
     assert result.exit_code != 0
@@ -492,12 +364,15 @@ def test_cli_archive_job_requires_credentials(
 @pytest.mark.parametrize(
     ("archived", "expected_moved_message"),
     [
-        pytest.param(["derivatives/moved/job-240101aa0001"], "Archived 1 failed job capsule(s)", id="some_moved"),
+        pytest.param(["derivatives/moved/job-240101aa0001"], "Archived 1 job capsule(s)", id="some_moved"),
         pytest.param([], None, id="none_moved"),
     ],
 )
 def test_cli_archive_summarizes_moved_and_failed_capsules(
-    archived: list[str], expected_moved_message: str | None, base_directory: pathlib.Path
+    archived: list[str],
+    expected_moved_message: str | None,
+    example_pipeline_queue: PipelineQueue,
+    base_directory: pathlib.Path,
 ) -> None:
     """dandicompute archive add lists moved and failed capsules, with a retry command, and exits non-zero."""
     runner = CliRunner()
@@ -508,20 +383,23 @@ def test_cli_archive_summarizes_moved_and_failed_capsules(
 
     with (
         mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key", "DANDI_DEVEL": "1"}),
-        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
+        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi", return_value=example_pipeline_queue),
+        mock.patch.object(
+            PipelineQueue,
+            "archive_capsules",
+            side_effect=CapsuleArchiveError(archived=archived, failures=failures),
+        ),
     ):
-        mock_from_dandi.return_value.archive_capsules.side_effect = CapsuleArchiveError(
-            archived=archived, failures=failures
-        )
         result = runner.invoke(
-            _dandicompute_group, ["archive", "add", "--status", "failed", "--base", str(base_directory)]
+            _dandicompute_group,
+            ["archive", "add", "--job", "240101aa0001,240101aa0003", "--base", str(base_directory)],
         )
 
     assert result.exit_code == 1
     if expected_moved_message is not None:
         assert expected_moved_message in result.output
         assert archived[0] in result.output
-    assert "No failed job capsules to archive" not in result.output
-    assert "Failed to archive 2 failed job capsule(s)" in result.output
+    assert "No job capsules to archive" not in result.output
+    assert "Failed to archive 2 job capsule(s)" in result.output
     assert "block0.nwb  ERROR" in result.output
-    assert "dandicompute archive add --job job-260624041e54-2,job-260625aabbcc`" in result.output
+    assert "dandicompute archive add --job 260624041e54-2,260625aabbcc`" in result.output

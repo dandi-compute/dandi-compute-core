@@ -117,9 +117,9 @@ stateDiagram-v2
     stalled --> failed: a log appears<br/>(logs/ holds a file)
     failed --> successful: outputs appear<br/>(derivatives/ exists, no failed step in trace.txt)
     pending --> [*]: clean --unsubmitted<br/>(deleted)
-    pending --> archived: archive add --status pending
-    stalled --> archived: archive add --status stalled
-    failed --> archived: archive add --status failed
+    pending --> archived: archive add --job ID
+    stalled --> archived: archive add --job ID
+    failed --> archived: archive add --job ID
     archived --> [*]
     successful --> [*]
 ```
@@ -127,7 +127,7 @@ stateDiagram-v2
 | Status | Observed on the archive | Meaning |
 |---|---|---|
 | `pending` | `code/` but no submitted marker | Formed and waiting for a dispatcher. |
-| `stalled` | A `code/submitted*` marker, but no logs | Claimed by an array task, with no logs uploaded yet. Logs are uploaded when a run finishes, so a capsule sits here for its whole run. It also stays here if its task died before uploading anything. An AIND run cut short by its time limit, preemption or `scancel` uploads its logs first, so it moves on to `failed`. |
+| `stalled` | A `code/submitted*` marker, but no logs | Claimed by an array task, with no logs uploaded yet. Logs are uploaded when a run finishes, so a capsule sits here for its whole run. It also stays here if its task died before uploading anything. An AIND run cut short by its time limit or by preemption is requeued, up to six times, and stays here with its claim on the requeued task. Past that cap, or when stopped by `scancel`, it uploads its logs first, so it moves on to `failed`. |
 | `failed` | Logs, but no `derivatives/`. Or `derivatives/` with a step in `logs/trace.txt` whose last attempt failed | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. A capsule whose trace shows a failed step is failed even when it has outputs. Those outputs are partial, and were uploaded by runs from before the submission script checked Nextflow's exit status. Newer AIND runs keep their partial outputs under `logs/intermediate/` instead. |
 | `successful` | `derivatives/`, and no failed step in `logs/trace.txt` | Every step ended done and the outputs were uploaded. |
 | `unknown` | None of the above | Also the fallback for a status cell in `jobs.tsv` that is empty or unrecognised. |
@@ -154,7 +154,7 @@ The `failure_step` column of `jobs.tsv` lists the names of those steps, comma se
 
 `process_wall_time_seconds` sums the duration of every process in the capsule's Nextflow `logs/timeline.html`. `jobs refresh` downloads each report to fill it in, and leaves it empty for a capsule with no readable report.
 
-`claim` is the `{array job}_{task}` ID of the dispatch task that claimed a stalled capsule, read from its newest `code/submitted_date-*` marker. `jobs refresh` reads it for stalled capsules only. A reader can look that task up in the SLURM queue to tell a capsule that is still running from one whose task died before uploading anything.
+`claim` is the `{array job}_{task}` ID of the dispatch task that claimed a stalled capsule, read from its newest `code/submitted_date-*` marker. `jobs refresh` reads it for stalled capsules only. A reader can look that task up in the SLURM queue to tell a capsule that is still running from one whose task died before uploading anything. A task requeued after its time limit or a preemption keeps its ID, so its capsule reads as pending or running in the queue rather than lost.
 
 ## From preparation to results
 
@@ -191,6 +191,7 @@ The submission script refers to the preparation tree by absolute path. That tree
 - A capsule is never formed twice. Before preparing, the code lists existing capsules under the asset's `pipeline-{name}/` directory in `001697` and stops if one has the same hash, whatever its date or status.
 - `jobs create` additionally skips any asset whose `(pipeline, params, config, content_id)` already has a capsule of any pipeline version. New pipeline versions are only rolled out with `--latest`.
 - `jobs create` takes assets one at a time and forms a capsule for each of the pipeline's parameter sets, all against the one config, before moving to the next asset. For `aind+ephys` the parameter sets are the spike sorters, so an asset gets its Kilosort 4, DARTsort and Lupin capsules together. `--params` narrows creation to one of them.
+- `jobs create` forms at most a pipeline's `max_new_capsules_per_day` capsules per UTC day, counting the ones whose `created_at` already falls on that day. `lfp` is capped at 2.
 - `jobs creatable` runs the same check without forming anything, also skipping content IDs that map to no Dandiset path, as creation does. It prints how many capsules creation would form and exits 0 when there are any, 1 when there are none and 2 when the check fails, so a crontab can gate creation on it: `dandicompute jobs creatable --silent && dandicompute jobs create ...`.
 - New capsules always target the latest version available on the machine. For `aind+ephys` that is the highest `vX.Y.Z` tag in the local pipeline checkout. For `lfp` it is this package's own version, which also picks the container tag.
 - An AIND parameter file declares the pipeline version it was written for. Preparation refuses a requested version in a different major series, or one older than the file's.

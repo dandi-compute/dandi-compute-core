@@ -138,6 +138,9 @@ def _parse_timestamp(value: str | None, /) -> datetime.datetime | None:
     """Parse an ISO 8601 timestamp cell, treating a naive timestamp as UTC."""
     if not value:
         return None
+    # Python 3.10 does not accept the "Z" suffix DANDI timestamps may carry.
+    if value.endswith("Z"):
+        value = f"{value[:-1]}+00:00"
     try:
         timestamp = datetime.datetime.fromisoformat(value)
     except ValueError:

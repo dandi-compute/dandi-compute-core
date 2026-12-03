@@ -31,7 +31,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import ClassVar
 
 import beartype
 
@@ -47,6 +47,7 @@ from ._job_capsule import (
     _PATHS_TSV_FIELD_NAMES,
     JobCapsule,
     JobStatus,
+    _parse_timestamp,
     _path_field_name,
 )
 from ._queue_utils import (
@@ -163,6 +164,22 @@ class PipelineQueue:
                 return entry
         message = f"No entry with within_dandiset_path={within_dandiset_path!r} and config={config!r}"
         raise KeyError(message)
+
+    def count_created_on(self, *, pipeline: str, date: datetime.date) -> int:
+        """
+        The number of *pipeline*'s job capsules created on *date*, a UTC calendar day.
+
+        A capsule's ``created_at`` is when its ``code/submit.sh`` was uploaded. A capsule
+        with no ``created_at`` is not counted.
+        """
+        created_count = sum(
+            1
+            for entry in self.entries
+            if entry.job.pipeline == pipeline
+            and (created_at := _parse_timestamp(entry.created_at)) is not None
+            and created_at.astimezone(datetime.timezone.utc).date() == date
+        )
+        return created_count
 
     @classmethod
     def for_pipeline(cls, pipeline: str, /) -> type[PipelineQueue]:
@@ -688,25 +705,17 @@ class PipelineQueue:
     def archive_capsules(
         self,
         *,
-        status: Literal["failed", "pending", "stalled"] | None = None,
-        pipeline: str | None = None,
-        job_ids: list[str] | None = None,
+        job_ids: list[str],
         dandiset_id: str = _JOB_CAPSULES_DANDISET_ID,
         archive_dandiset_id: str = _FAILED_RUNS_ARCHIVE_DANDISET_ID,
         base_directory: pathlib.Path = _DEFAULT_BASE_DIRECTORY,
         test: bool = False,
     ) -> list[str]:
         """
-        Move every entry matching *status* and *pipeline*, or named by *job_ids*, into the failed runs archive.
+        Move every entry named by *job_ids* into the failed runs archive.
 
-        *status* is the recorded :attr:`~._job_capsule.JobCapsule.status` selecting the
-        entries to archive: ``"failed"`` (logs present, no output), ``"pending"`` (code
-        prepared but never submitted), or ``"stalled"`` (submitted to the scheduler but
-        no logs or output ever appeared). *pipeline* selects the entries of one pipeline,
-        such as ``"lfp"`` or ``"aind+ephys"``, whatever their status. When both are given,
-        an entry must match both. *job_ids* instead selects the entries with those job IDs,
-        whatever their status or pipeline, and every one of them must be in the queue, so a
-        mistyped ID stops the call before anything is moved. For each selected entry, resolves its capsule path
+        Every one of *job_ids* must be in the queue, so a mistyped ID stops the call before
+        anything is moved. For each selected entry, resolves its capsule path
         against *dandiset_id*'s remote ``assets.jsonld`` (see
         :meth:`JobCapsule.resolve_capsule_path`) and moves the
         corresponding capsule from *dandiset_id* to *archive_dandiset_id* via
@@ -716,13 +725,9 @@ class PipelineQueue:
 
         Parameters
         ----------
-        status : {"failed", "pending", "stalled"}, optional
-            Archive only the entries with this status.
-        pipeline : str, optional
-            Archive only the entries of this pipeline.
-        job_ids : list of str, optional
+        job_ids : list of str
             Archive the entries with these ``job-{YYMMDD}{hash}`` IDs, in the order given. The
-            ``job-`` prefix may be left off. Mutually exclusive with *status* and *pipeline*.
+            ``job-`` prefix may be left off.
         dandiset_id : str, optional
             Dandiset entries are archived *from*. Defaults to the job capsules
             Dandiset.
@@ -745,9 +750,7 @@ class PipelineQueue:
         Raises
         ------
         ValueError
-            If none of *status*, *pipeline* and *job_ids* is given, if *job_ids* is given
-            together with either of the others, if *job_ids* is empty or holds a blank ID, or
-            if any of *job_ids* is not in the queue.
+            If *job_ids* is empty or holds a blank ID, or if any of *job_ids* is not in the queue.
         RuntimeError
             If ``DANDI_API_KEY`` is unset or blank.
         CapsuleArchiveError
@@ -756,35 +759,22 @@ class PipelineQueue:
             once all of them have been, and lists what was archived and what failed. The source
             of a failed move is never deleted, and calling this again completes it.
         """
-        if job_ids is not None and (status is not None or pipeline is not None):
-            message = "Select the capsules to archive by `job_ids`, or by `status` and `pipeline`, not both."
-            raise ValueError(message)
-        if job_ids is None and status is None and pipeline is None:
-            message = "Provide `job_ids`, or at least one of `status` or `pipeline`, to select the capsules to archive."
-            raise ValueError(message)
-        requested_job_ids = None if job_ids is None else list(dict.fromkeys(map(_normalize_job_id, job_ids)))
-        if requested_job_ids is not None and (not requested_job_ids or "" in requested_job_ids):
+        requested_job_ids = list(dict.fromkeys(map(_normalize_job_id, job_ids)))
+        if not requested_job_ids or "" in requested_job_ids:
             message = "`job_ids` must name at least one job, and none of them blank."
             raise ValueError(message)
         if not os.environ.get("DANDI_API_KEY", "").strip():
             message = "`DANDI_API_KEY` environment variable is not set or is blank."
             raise RuntimeError(message)
 
-        if requested_job_ids is None:
-            entries = [
-                entry
-                for entry in self.entries
-                if (status is None or entry.status == status) and (pipeline is None or entry.job.pipeline == pipeline)
-            ]
-        else:
-            entries_by_job_id: dict[str, list[JobCapsule]] = collections.defaultdict(list)
-            for entry in self.entries:
-                entries_by_job_id[entry.job.job_id].append(entry)
-            unknown_job_ids = [job_id for job_id in requested_job_ids if job_id not in entries_by_job_id]
-            if unknown_job_ids:
-                message = f"No job capsule in the queue has the job ID(s): {', '.join(unknown_job_ids)}."
-                raise ValueError(message)
-            entries = [entry for job_id in requested_job_ids for entry in entries_by_job_id[job_id]]
+        entries_by_job_id: dict[str, list[JobCapsule]] = collections.defaultdict(list)
+        for entry in self.entries:
+            entries_by_job_id[entry.job.job_id].append(entry)
+        unknown_job_ids = [job_id for job_id in requested_job_ids if job_id not in entries_by_job_id]
+        if unknown_job_ids:
+            message = f"No job capsule in the queue has the job ID(s): {', '.join(unknown_job_ids)}."
+            raise ValueError(message)
+        entries = [entry for job_id in requested_job_ids for entry in entries_by_job_id[job_id]]
         archived: list[str] = []
         if not entries:
             return archived
@@ -1057,6 +1047,42 @@ class PipelineQueue:
             raise ValueError(message)
         return params_keys_by_pipeline
 
+    @staticmethod
+    def _daily_creation_allowances(
+        *,
+        pipelines: dict,
+        pipeline_names: list[str],
+        state: PipelineQueue,
+        max_new_capsules_per_day: int | None,
+    ) -> dict[str, int | None]:
+        """
+        How many more capsules each pipeline may form today, or ``None`` where it has no daily cap.
+
+        The cap is the pipeline's ``max_new_capsules_per_day`` unless *max_new_capsules_per_day*
+        overrides it. Capsules already in *state* with a ``created_at`` on the current UTC day
+        count against it, so several runs on one day share the one cap.
+        """
+        today = datetime.datetime.now(tz=datetime.timezone.utc).date()
+        allowances: dict[str, int | None] = {}
+        for pipeline_name in pipeline_names:
+            daily_cap = (
+                max_new_capsules_per_day
+                if max_new_capsules_per_day is not None
+                else pipelines[pipeline_name].get("max_new_capsules_per_day")
+            )
+            if daily_cap is None:
+                allowances[pipeline_name] = None
+                continue
+
+            created_today = state.count_created_on(pipeline=pipeline_name, date=today)
+            allowance = max(0, daily_cap - created_today)
+            _log.info(
+                f"{pipeline_name}: {created_today} job capsules already created on {today.isoformat()} (UTC), "
+                f"{allowance} more allowed by its daily cap of {daily_cap}."
+            )
+            allowances[pipeline_name] = allowance
+        return allowances
+
     @classmethod
     def creatable_job_labels(
         cls,
@@ -1064,6 +1090,7 @@ class PipelineQueue:
         only_pipeline: str | None = None,
         only_params_key: str | None = None,
         config_key: str = "default",
+        max_new_capsules_per_day: int | None = None,
     ) -> list[str]:
         """
         Labels of the job capsules :meth:`create_job_capsules` would form, without forming any.
@@ -1071,8 +1098,10 @@ class PipelineQueue:
         Lightweight check intended to gate capsule creation, as :meth:`has_pending_jobs` gates
         dispatch: it crosses every pipeline and parameters combination with the qualifying
         content IDs, as creation does, and keeps those that have no capsule yet and that resolve
-        to a Dandiset path (an unmapped content ID is skipped by creation too). It reads only
-        from the network, so it needs no local pipeline checkout and no SLURM access.
+        to a Dandiset path (an unmapped content ID is skipped by creation too). A pipeline's
+        daily creation cap is applied as creation applies it, so a pipeline that has used up
+        today's cap contributes nothing. It reads only from the network, so it needs no local
+        pipeline checkout and no SLURM access.
 
         Parameters
         ----------
@@ -1084,6 +1113,8 @@ class PipelineQueue:
             capsules for. Raises if no selected pipeline configures it.
         config_key : str, optional
             Key for a registered job configuration.
+        max_new_capsules_per_day : int, optional
+            Overrides the daily creation cap of every selected pipeline.
 
         Returns
         -------
@@ -1096,8 +1127,15 @@ class PipelineQueue:
             pipelines=pipelines, only_pipeline=only_pipeline, only_params_key=only_params_key
         )
 
-        existing_capsule_keys = cls.from_dandi().existing_capsule_keys()
+        state = cls.from_dandi()
+        existing_capsule_keys = state.existing_capsule_keys()
         mapped_content_ids = _load_content_id_to_usage_dandiset_path().keys()
+        allowances = cls._daily_creation_allowances(
+            pipelines=pipelines,
+            pipeline_names=list(params_keys_by_pipeline),
+            state=state,
+            max_new_capsules_per_day=max_new_capsules_per_day,
+        )
 
         labels = []
         for pipeline_name, params_keys in params_keys_by_pipeline.items():
@@ -1106,14 +1144,17 @@ class PipelineQueue:
                 params_key: cls.resolve_params_key_to_id(pipeline=pipeline_name, params_key=params_key)
                 for params_key in params_keys
             }
+            pipeline_labels = []
             for content_id in cls._qualifying_content_ids(pipeline_name):
                 if content_id not in mapped_content_ids:
                     continue
-                labels.extend(
+                pipeline_labels.extend(
                     f"{pipeline_name}/{params_key}/{content_id}"
                     for params_key, params_id in params_ids.items()
                     if (pipeline_name, params_id, config_id, content_id) not in existing_capsule_keys
                 )
+            allowance = allowances[pipeline_name]
+            labels.extend(pipeline_labels if allowance is None else pipeline_labels[:allowance])
         _log.info("Found %d job capsules to create", len(labels))
         return labels
 
@@ -1126,6 +1167,7 @@ class PipelineQueue:
         config_key: str = "default",
         content_ids: list[str] | None = None,
         limit: int | None = None,
+        max_new_capsules_per_day: int | None = None,
         force_latest_versions: bool = False,
         base_directory: pathlib.Path = _DEFAULT_BASE_DIRECTORY,
     ) -> int:
@@ -1143,6 +1185,12 @@ class PipelineQueue:
         of the pipeline, all with the one config, before the next asset is started. With
         several spike sorters configured as parameter sets, a limit therefore covers the
         same assets with every sorter rather than spending itself on the first sorter alone.
+
+        A pipeline configured with ``max_new_capsules_per_day`` forms at most that many capsules
+        per UTC day. Capsules the live queue state shows as created earlier the same day count
+        against the cap, so running creation several times a day does not exceed it. Assets are
+        taken in the usual order, a randomized round-robin over source Dandisets, until the cap
+        is reached.
 
         ``force_latest_versions`` breaks that rule on purpose. It forms a fresh capsule against
         the latest versions for every qualifying asset, whether or not one already exists, which
@@ -1165,6 +1213,10 @@ class PipelineQueue:
             not fetched from the network when these are provided.
         limit : int, optional
             Form at most this many capsules in total. Unlimited when ``None``.
+        max_new_capsules_per_day : int, optional
+            Overrides the daily creation cap of every selected pipeline. When ``None``,
+            each pipeline's configured ``max_new_capsules_per_day`` applies, and a
+            pipeline that configures none has no daily cap.
         force_latest_versions : bool, optional
             Form a capsule for every qualifying asset against the latest
             pipeline and codebase versions, whether or not one already exists.
@@ -1182,12 +1234,29 @@ class PipelineQueue:
             pipelines=pipelines, only_pipeline=only_pipeline, only_params_key=only_params_key
         )
 
-        existing_capsule_keys = set() if force_latest_versions else cls.from_dandi().existing_capsule_keys()
+        pipeline_names = list(params_keys_by_pipeline)
+        has_daily_cap = max_new_capsules_per_day is not None or any(
+            pipelines[pipeline_name].get("max_new_capsules_per_day") is not None for pipeline_name in pipeline_names
+        )
+        state = cls.from_dandi() if has_daily_cap or not force_latest_versions else PipelineQueue(entries=[])
+        existing_capsule_keys = set() if force_latest_versions else state.existing_capsule_keys()
+        allowances = cls._daily_creation_allowances(
+            pipelines=pipelines,
+            pipeline_names=pipeline_names,
+            state=state,
+            max_new_capsules_per_day=max_new_capsules_per_day,
+        )
 
         created_count = 0
         for pipeline_name, params_keys in params_keys_by_pipeline.items():
             if limit is not None and created_count >= limit:
                 break
+
+            allowance = allowances[pipeline_name]
+            if allowance == 0:
+                _log.info(f"Skipping {pipeline_name}: its daily creation cap is already reached.")
+                continue
+            pipeline_created_count = 0
 
             version = cls.resolve_latest_pipeline_version(pipeline=pipeline_name, base_directory=base_directory)
             config_id = cls.resolve_config_key_to_id(pipeline=pipeline_name, config_key=config_key)
@@ -1200,10 +1269,16 @@ class PipelineQueue:
             }
 
             for content_id in pipeline_content_ids:
+                if allowance is not None and pipeline_created_count >= allowance:
+                    _log.info(f"Reached the daily creation cap of {pipeline_name}.")
+                    break
+
                 for params_key, params_id in params_ids.items():
                     if limit is not None and created_count >= limit:
                         _log.info(f"Reached the creation limit of {limit} job capsules.")
                         return created_count
+                    if allowance is not None and pipeline_created_count >= allowance:
+                        break
 
                     label = f"{pipeline_name}/{version}/{params_key}/{content_id}"
                     if (pipeline_name, params_id, config_id, content_id) in existing_capsule_keys:
@@ -1227,6 +1302,7 @@ class PipelineQueue:
                         _log.info(f"Skipped {label}: a job capsule already exists.")
                         continue
                     created_count += 1
+                    pipeline_created_count += 1
 
         return created_count
 

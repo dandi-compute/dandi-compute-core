@@ -50,6 +50,7 @@ def test_cli_jobs_create_forwards_pipeline_as_only_pipeline(base_directory: path
     mock_create.assert_called_once_with(
         config_key="default",
         limit=5,
+        max_new_capsules_per_day=None,
         only_pipeline="lfp",
         only_params_key=None,
         force_latest_versions=False,
@@ -78,6 +79,51 @@ def test_cli_jobs_create_and_creatable_forward_params_as_only_params_key(
     assert result.exit_code == 0, result.output
     mocked = mock_create if command == "create" else mock_creatable
     assert mocked.call_args.kwargs["only_params_key"] == "lupin"
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize("command", ["create", "creatable"])
+def test_cli_jobs_create_and_creatable_forward_daily_as_max_new_capsules_per_day(
+    base_directory: pathlib.Path, command: str
+) -> None:
+    """dandicompute jobs create/creatable --daily <n> overrides the pipeline's daily creation cap."""
+    runner = CliRunner()
+    base_arguments = ["--base", str(base_directory)] if command == "create" else []
+
+    with (
+        mock.patch.dict("os.environ", {"DANDI_API_KEY": "test-key"}),
+        mock.patch(f"{_GROUP}.PipelineQueue.create_job_capsules", return_value=0) as mock_create,
+        mock.patch(f"{_GROUP}.PipelineQueue.creatable_job_labels", return_value=["lfp/default/x"]) as mock_creatable,
+    ):
+        result = runner.invoke(
+            _dandicompute_group, ["jobs", command, *base_arguments, "--pipeline", "lfp", "--daily", "5"]
+        )
+
+    assert result.exit_code == 0, result.output
+    mocked = mock_create if command == "create" else mock_creatable
+    assert mocked.call_args.kwargs["max_new_capsules_per_day"] == 5
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize("command", ["create", "creatable"])
+def test_cli_jobs_create_and_creatable_reject_daily_without_pipeline(
+    base_directory: pathlib.Path, command: str
+) -> None:
+    """--daily overrides a per-pipeline cap, so it may not be given for every pipeline at once."""
+    runner = CliRunner()
+    base_arguments = ["--base", str(base_directory)] if command == "create" else []
+
+    with (
+        mock.patch.dict("os.environ", {"DANDI_API_KEY": "test-key"}),
+        mock.patch(f"{_GROUP}.PipelineQueue.create_job_capsules", return_value=0) as mock_create,
+        mock.patch(f"{_GROUP}.PipelineQueue.creatable_job_labels", return_value=[]) as mock_creatable,
+    ):
+        result = runner.invoke(_dandicompute_group, ["jobs", command, *base_arguments, "--daily", "5"])
+
+    assert result.exit_code == 2
+    assert "requires --pipeline" in result.output
+    mock_create.assert_not_called()
+    mock_creatable.assert_not_called()
 
 
 @pytest.mark.ai_generated
@@ -557,7 +603,9 @@ def test_cli_jobs_creatable_reports_and_sets_exit_code(
         result = runner.invoke(_dandicompute_group, ["jobs", "creatable", "--pipeline", "lfp"])
 
     assert result.exit_code == expected_exit_code, result.output
-    mock_creatable.assert_called_once_with(only_pipeline="lfp", only_params_key=None, config_key="default")
+    mock_creatable.assert_called_once_with(
+        only_pipeline="lfp", only_params_key=None, config_key="default", max_new_capsules_per_day=None
+    )
     assert expected_output in result.output
 
 

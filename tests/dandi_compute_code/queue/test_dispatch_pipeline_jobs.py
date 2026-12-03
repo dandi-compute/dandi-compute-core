@@ -675,13 +675,13 @@ def _start_array_task(
 ) -> subprocess.Popen:
     """Run array task 1 of array job 100 with `dandi` stubbed, in a process group of its own."""
     record_directory = tmp_path / "records"
-    record_directory.mkdir()
+    record_directory.mkdir(exist_ok=True)
     fake_capsule_script_path = tmp_path / "fake_submit.sh"
     fake_capsule_script_path.write_text(
         capsule_script.format(log_directory=tmp_path / "capsule_logs", record_directory=record_directory)
     )
     stub_directory = tmp_path / "stubs"
-    stub_directory.mkdir()
+    stub_directory.mkdir(exist_ok=True)
     fake_dandi_path = stub_directory / "dandi"
     fake_dandi_path.write_text(_FAKE_DANDI)
     fake_dandi_path.chmod(0o755)
@@ -773,6 +773,75 @@ def test_array_task_lets_its_capsule_wrap_up_when_slurm_stops_it(
 
     assert process.returncode == 3, output
     assert "capsule wrapping up" in capsule_log_file_path.read_text()
+
+
+#: Stops as the AIND capsule does once it has had its task requeued after the time limit warning.
+_CAPSULE_REQUEUED_ON_USR1 = """#!/bin/bash
+#SBATCH --output={log_directory}/job-%j_slurm.log
+trap 'echo "attempt ${{SLURM_RESTART_COUNT:-0}} requeued"; exit 75' USR1
+echo "attempt ${{SLURM_RESTART_COUNT:-0}} started"
+while true; do sleep 0.1; done
+"""
+
+
+@pytest.mark.ai_generated
+def test_dispatch_script_lets_slurm_requeue_its_tasks(base_directory: pathlib.Path) -> None:
+    """A capsule cut off by its time limit or by preemption asks for its array task to be requeued."""
+    result = _dispatch(base_directory=base_directory, code_dir_paths=_AIND_CODE_DIR_PATHS)
+
+    script = _script(result)
+    assert "#SBATCH --requeue" in script
+    assert "#SBATCH --open-mode=append" in script
+
+
+@pytest.mark.ai_generated
+@_NEEDS_BASH
+def test_requeued_array_task_runs_its_capsule_again_and_appends_to_its_log(
+    base_directory: pathlib.Path,
+    tmp_path: pathlib.Path,
+) -> None:
+    """
+    A task requeued after its capsule's time limit keeps its IDs and its claim, so it runs the capsule again.
+
+    The earlier attempt's log is kept, and its working tree is left in place for the next attempt.
+    """
+    result = _dispatch(
+        base_directory=base_directory,
+        code_dir_paths=_AIND_CODE_DIR_PATHS[:1],
+        dispatch_config=DispatchConfig(pipeline="aind+ephys", signal="B:USR1@600"),
+    )
+    capsule_log_file_path = tmp_path / "capsule_logs" / "job-101_slurm.log"
+
+    first_attempt = _start_array_task(
+        script_file_path=result.arrays[0].script_file_path,
+        tmp_path=tmp_path,
+        capsule_script=_CAPSULE_REQUEUED_ON_USR1,
+    )
+    _wait_for(capsule_log_file_path, text="attempt 0 started")
+    first_attempt.send_signal(signal.SIGUSR1)
+    first_output = _finish(first_attempt)
+
+    second_attempt = _start_array_task(
+        script_file_path=result.arrays[0].script_file_path,
+        tmp_path=tmp_path,
+        capsule_script=_CAPSULE_REQUEUED_ON_USR1.replace("${{SLURM_RESTART_COUNT:-0}}", "1"),
+        marker_content=_CLAIM_ID,
+    )
+    _wait_for(capsule_log_file_path, text="attempt 1 started")
+    second_attempt.send_signal(signal.SIGUSR1)
+    second_output = _finish(second_attempt)
+
+    assert first_attempt.returncode == 75, first_output
+    assert "stopped for a requeue of this task" in first_output
+    assert "running it again" in second_output
+    assert second_attempt.returncode == 75, second_output
+    assert capsule_log_file_path.read_text().splitlines() == [
+        "attempt 0 started",
+        "attempt 0 requeued",
+        "attempt 1 started",
+        "attempt 1 requeued",
+    ]
+    assert (result.dispatch_directory / "task-100-1").is_dir()
 
 
 @pytest.mark.ai_generated
