@@ -59,9 +59,14 @@
     "md5": "02485167f11e4d46ea3b04d7684e8456",
     "description": "Revised configuration to start every step at 16 GB and double its memory on each retry, so 16, 32, 64, 128 and 256 GB, with up to four retries. save_provenance starts at 2 GB instead, since it never uses more than a few MB. A step is retried when it ran out of memory. That is exit 137 from SLURM's OOM kill, or exit 1 when the step's .command.err shows BrokenProcessPool, MemoryError, numpy's _ArrayMemoryError or a shell 'Killed' line, which is how a worker killed inside a process pool surfaces. Retrying still stops once an attempt has run at the 256 GB cap, and any other failure still stops the capsule. The GPU sorters now start at 16 GB and retry the same way, up to 256 GB, the memory share of one GPU on mit_normal_gpu. Otherwise identical to revision 10."
   },
+  "v12": {
+    "path": "name-mit+engaging_revision-12.config",
+    "md5": "9a422cacd25be157b36a45484b33b690",
+    "description": "Revised configuration to retry a step whose SLURM job died before it wrote an exit status, which Nextflow reports as 'terminated for an unknown reason'. Such a step is retried even at the 256 GB cap, and maxRetries rises from four to five so that one such failure does not use up the out-of-memory retries. The retry still doubles the step's memory. Nextflow also waits 10 minutes instead of 270 seconds for a finished job's exit file. Otherwise identical to revision 11."
+  },
   "default": {
-    "path": "name-mit+engaging_revision-11.config",
-    "md5": "02485167f11e4d46ea3b04d7684e8456",
+    "path": "name-mit+engaging_revision-12.config",
+    "md5": "9a422cacd25be157b36a45484b33b690",
     "description": "The current recommended configuration."
   }
 }
