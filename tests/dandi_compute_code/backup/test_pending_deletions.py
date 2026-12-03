@@ -49,3 +49,20 @@ def test_report_pending_deletions_without_a_record(tmp_path: pathlib.Path, capsy
 
     assert status == 0
     assert "no record yet" in capsys.readouterr().out
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("record_name", "expected_status", "expected_output"),
+    [
+        ("not_in_bucket.tsv", 0, "No blob found missing from the bucket yet"),
+        ("absent/not_in_bucket.tsv", 2, "Could not read the record"),
+    ],
+)
+def test_report_pending_deletions_overdue_check_without_a_record(
+    record_name: str, expected_status: int, expected_output: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture
+) -> None:
+    status = report_pending_deletions(record_path=tmp_path / record_name, overdue_days=7.0)
+
+    assert status == expected_status
+    assert expected_output in capsys.readouterr().out

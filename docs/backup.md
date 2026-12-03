@@ -245,6 +245,8 @@ how long they have left. With `--list-to DIR` it also writes their list, soonest
 `DIR/blobs-not-in-bucket.tsv`, and with `--cache FILE` it keeps their sizes until the record changes. With
 `--overdue DAYS` it only checks that none is more than that many days past its deletion date, and exits 1 when
 one is, which the runner's Check backup workflow emails about.
+Until a blob is first found missing from the bucket the record does not exist, and the check reports that
+nothing is pending and exits 0, but it still exits 2 when the record's directory is missing.
 
 ## The ledger of blob copies
 
