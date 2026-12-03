@@ -435,3 +435,67 @@ def test_only_pipeline_unknown_raises() -> None:
     with mock.patch(f"{_MODULE}._load_pipeline_config", return_value=_LFP_PIPELINE_CONFIG):
         with pytest.raises(ValueError, match="is not configured"):
             PipelineQueue.create_job_capsules(content_ids=["asset-1"], only_pipeline="does-not-exist")
+
+
+_EXCLUDING_PIPELINE_CONFIG = {
+    "pipelines": {
+        "aind+ephys": {
+            "params": ["default"],
+            "excluded_dandisets": {"000897": "https://github.com/dandi-cache/qualifying-aind-content-ids/issues/84"},
+        }
+    }
+}
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("content_id_to_dandiset_path", "expected_prepared_ids"),
+    [
+        pytest.param(
+            {"asset-bad": {"000897": "sub-a/sub-a_ecephys.nwb"}, "asset-ok": {"000001": "sub-b/sub-b_ecephys.nwb"}},
+            ["asset-ok"],
+            id="excluded-dandiset-dropped",
+        ),
+        pytest.param(
+            {"asset-bad": {"000001": "sub-a/sub-a_ecephys.nwb", "000897": "sub-a/sub-a_ecephys.nwb"}},
+            ["asset-ok"],
+            id="excluded-when-any-usage-is-excluded",
+        ),
+        pytest.param({}, ["asset-bad", "asset-ok"], id="unmapped-asset-kept"),
+    ],
+)
+def test_skips_qualifying_assets_from_excluded_dandisets(
+    content_id_to_dandiset_path: dict, expected_prepared_ids: list[str]
+) -> None:
+    """A qualifying asset used in a Dandiset the pipeline excludes gets no capsule."""
+    with (
+        mock.patch(f"{_MODULE}._load_pipeline_config", return_value=_EXCLUDING_PIPELINE_CONFIG),
+        mock.patch("urllib.request.urlopen") as mock_urlopen,
+        mock.patch(
+            "dandi_compute_code.queue._queue_utils._load_content_id_to_usage_dandiset_path",
+            return_value=content_id_to_dandiset_path,
+        ),
+        mock.patch(f"{_AIND_MODULE}.prepare_aind_ephys_job", return_value=_SCRIPT_FILE_PATH) as mock_prepare,
+    ):
+        mock_urlopen.return_value = _mock_urlopen_response(["asset-bad", "asset-ok"])
+        PipelineQueue.create_job_capsules()
+
+    prepared_ids = sorted(call.kwargs["content_id"] for call in mock_prepare.call_args_list)
+    assert prepared_ids == expected_prepared_ids
+
+
+@pytest.mark.ai_generated
+def test_explicit_content_ids_are_not_filtered_by_excluded_dandisets() -> None:
+    """Content IDs requested by hand bypass the Dandiset exclusion, as they bypass qualification."""
+    with (
+        mock.patch(f"{_MODULE}._load_pipeline_config", return_value=_EXCLUDING_PIPELINE_CONFIG),
+        mock.patch(
+            "dandi_compute_code.queue._queue_utils._load_content_id_to_usage_dandiset_path",
+            return_value={"asset-bad": {"000897": "sub-a/sub-a_ecephys.nwb"}},
+        ),
+        mock.patch(f"{_AIND_MODULE}.prepare_aind_ephys_job", return_value=_SCRIPT_FILE_PATH) as mock_prepare,
+    ):
+        created_count = PipelineQueue.create_job_capsules(content_ids=["asset-bad"])
+
+    assert created_count == 1
+    assert mock_prepare.call_args.kwargs["content_id"] == "asset-bad"

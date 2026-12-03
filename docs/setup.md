@@ -63,7 +63,7 @@ dandicompute prepare aind --test
 
 ### Keep the queue full
 
-`jobs create` crosses every pipeline and parameter set in `pipeline_configs.json` with that pipeline's qualifying assets. Assets that already have a capsule for the combination are skipped. Each asset is given its capsules for every parameter set together, all with the one config, before the next asset is started. For `aind+ephys` that is one capsule per spike sorter.
+`jobs create` crosses every pipeline and parameter set in `pipeline_configs.json` with that pipeline's qualifying assets. Assets that already have a capsule for the combination are skipped. So are assets from a Dandiset the pipeline's `excluded_dandisets` lists (see [Configuration](data_model.md#configuration)). Each asset is given its capsules for every parameter set together, all with the one config, before the next asset is started. For `aind+ephys` that is one capsule per spike sorter.
 
 ```bash
 dandicompute jobs create                     # every configured pipeline

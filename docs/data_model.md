@@ -43,6 +43,10 @@ erDiagram
         string asset_id PK "content ID"
         string override "null means skip the asset"
     }
+    EXCLUDED_DANDISET {
+        string dandiset_id PK "six digits"
+        string reason "usually an issue URL"
+    }
     DISPATCH {
         int max_concurrent "SLURM %n throttle, default 2"
         int max_array_tasks "capsules per array, default 500, null for no cap"
@@ -63,6 +67,7 @@ erDiagram
     }
     PIPELINES_CONFIG ||--|{ PIPELINE : ""
     PIPELINE ||--o{ ASSET_OVERRIDE : ""
+    PIPELINE ||--o{ EXCLUDED_DANDISET : ""
     PIPELINE ||--o| DISPATCH : ""
     PIPELINE ||--o{ PARAMS_DISPATCH : ""
     REGISTRY ||--|{ REGISTRY_ENTRY : ""
@@ -70,6 +75,8 @@ erDiagram
 ```
 
 `asset_overrides` is validated when the configuration loads, but capsule formation does not consult it yet. An asset listed there with a null override is still processed.
+
+`excluded_dandisets` lists Dandisets whose data a pipeline cannot process. Each entry maps a Dandiset ID to the reason, usually the URL of the issue that reports the problem. A qualifying asset used in a listed Dandiset gets no capsules from `jobs create`. Content IDs requested explicitly are not filtered. Dandisets 000897 and 001275 are excluded from both pipelines, because their raw ElectricalSeries hold int16 bytes in a float64 dataset ([qualifying-aind-content-ids#84](https://github.com/dandi-cache/qualifying-aind-content-ids/issues/84)).
 
 `params` lists the parameter sets each asset is given a capsule for. For `aind+ephys` those are one per spike sorter: `default` (Kilosort 4), `dartsort` and `lupin`. `params_dispatch` names the ones run by a dispatcher of their own, which is how `lupin`, a CPU sorter, runs more capsules at once than the GPU sorters. See [Array dispatch](dispatch.md).
 

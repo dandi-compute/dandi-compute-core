@@ -53,6 +53,7 @@ from ._queue_utils import (
     _capsule_log_paths,
     _CapsuleProvenanceCache,
     _collect_job_capsules,
+    _drop_excluded_dandisets,
     _extract_error_lines,
     _finalize_job_capsule_records,
     _load_pipeline_config,
@@ -1004,11 +1005,18 @@ class PipelineQueue:
 
     @classmethod
     def _qualifying_content_ids(cls, pipeline: str, /) -> list[str]:
-        """Content IDs qualifying for *pipeline*, ordered so a limit samples Dandisets uniformly."""
+        """
+        Content IDs qualifying for *pipeline*, ordered so a limit samples Dandisets uniformly.
+
+        Assets used in a Dandiset the pipeline's ``excluded_dandisets`` lists are left out.
+        """
         queue_class = cls.for_pipeline(pipeline)
-        ordered_content_ids = _order_content_ids_for_uniform_dandiset_sampling(
-            content_ids=queue_class._fetch_qualifying_content_ids()
+        pipeline_data = _load_pipeline_config().get("pipelines", {}).get(pipeline, {})
+        content_ids = _drop_excluded_dandisets(
+            content_ids=queue_class._fetch_qualifying_content_ids(),
+            excluded_dandiset_ids=pipeline_data.get("excluded_dandisets", {}).keys(),
         )
+        ordered_content_ids = _order_content_ids_for_uniform_dandiset_sampling(content_ids=content_ids)
         return ordered_content_ids
 
     @staticmethod
