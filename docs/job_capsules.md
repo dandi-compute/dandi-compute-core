@@ -127,7 +127,7 @@ stateDiagram-v2
 | Status | Observed on the archive | Meaning |
 |---|---|---|
 | `pending` | `code/` but no submitted marker | Formed and waiting for a dispatcher. |
-| `stalled` | A `code/submitted*` marker, but no logs | Claimed by an array task, with no logs uploaded yet. Logs are uploaded when a run finishes, so a capsule sits here for its whole run. It also stays here if its task died before uploading anything. An AIND run cut short by its time limit, preemption or `scancel` uploads its logs first, so it moves on to `failed`. |
+| `stalled` | A `code/submitted*` marker, but no logs | Claimed by an array task, with no logs uploaded yet. Logs are uploaded when a run finishes, so a capsule sits here for its whole run. It also stays here if its task died before uploading anything. An AIND run cut short by its time limit or by preemption is requeued, up to six times, and stays here with its claim on the requeued task. Past that cap, or when stopped by `scancel`, it uploads its logs first, so it moves on to `failed`. |
 | `failed` | Logs, but no `derivatives/`. Or `derivatives/` with a step in `logs/trace.txt` whose last attempt failed | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. A capsule whose trace shows a failed step is failed even when it has outputs. Those outputs are partial, and were uploaded by runs from before the submission script checked Nextflow's exit status. Newer AIND runs keep their partial outputs under `logs/intermediate/` instead. |
 | `successful` | `derivatives/`, and no failed step in `logs/trace.txt` | Every step ended done and the outputs were uploaded. |
 | `unknown` | None of the above | Also the fallback for a status cell in `jobs.tsv` that is empty or unrecognised. |
@@ -154,7 +154,7 @@ The `failure_step` column of `jobs.tsv` lists the names of those steps, comma se
 
 `process_wall_time_seconds` sums the duration of every process in the capsule's Nextflow `logs/timeline.html`. `jobs refresh` downloads each report to fill it in, and leaves it empty for a capsule with no readable report.
 
-`claim` is the `{array job}_{task}` ID of the dispatch task that claimed a stalled capsule, read from its newest `code/submitted_date-*` marker. `jobs refresh` reads it for stalled capsules only. A reader can look that task up in the SLURM queue to tell a capsule that is still running from one whose task died before uploading anything.
+`claim` is the `{array job}_{task}` ID of the dispatch task that claimed a stalled capsule, read from its newest `code/submitted_date-*` marker. `jobs refresh` reads it for stalled capsules only. A reader can look that task up in the SLURM queue to tell a capsule that is still running from one whose task died before uploading anything. A task requeued after its time limit or a preemption keeps its ID, so its capsule reads as pending or running in the queue rather than lost.
 
 ## From preparation to results
 
