@@ -9,9 +9,6 @@ source /etc/profile.d/modules.sh  # When run via crontab, this is needed to load
 module load miniforge
 conda activate /orcd/data/dandi/001/environments/name-dandi+compute_env
 
-cd /orcd/data/dandi/001/backup/backup-status
-git pull
+# Writes the dashboard to /orcd/data/dandi/001/backup/status/, which dandi-compute-runner publishes to the
+# backup-status branch of its global logs (launcher/publish_checksum_mismatches.sh backup-status).
 flock -n /orcd/data/dandi/001/backup/flocks/update_dashboard.lock dandicompute backup dashboard
-git add .
-git commit --message "update"
-git push

@@ -5,7 +5,7 @@ blob from it. The code that keeps it, `dandi_compute_code.backup` and `dandicomp
 [simple-s3-backup](https://github.com/dandi/simple-s3-backup) until it became part of DANDI Compute; that
 repository is archived and keeps the history.
 
-Monitor current status at: https://github.com/dandi/backup-status
+Monitor current status on the Status page of [DANDI Compute](https://dandi-compute.github.io/dandi-compute-page/), or in the dashboard on [the `backup-status` branch of its global logs](https://github.com/dandi-compute/dandi-compute-global-logs/tree/backup-status).
 
 See also https://github.com/dandi/s3invsync for a more complicated approach that may be necessary for handling large Zarr stores.
 
@@ -76,8 +76,9 @@ longer in the bucket before deleting it, which `dandicompute backup pending-dele
 
 ## Dashboard
 
-`dandicompute backup dashboard` writes the README of [dandi/backup-status](https://github.com/dandi/backup-status)
-and, beside it, `data/disk.json`, `data/content.json` and `data/blob_heads.json`. The last is what each blob
+`dandicompute backup dashboard` writes a README to `/orcd/data/dandi/001/backup/status/`, which the runner publishes
+every hour to [the `backup-status` branch of the global logs](https://github.com/dandi-compute/dandi-compute-global-logs/tree/backup-status)
+(it was [dandi/backup-status](https://github.com/dandi/backup-status) until December 2026), and, beside it, `data/disk.json`, `data/content.json` and `data/blob_heads.json`. The last is what each blob
 head should take, from the bucket, and where it is, from directory listings only, so that nothing has to walk
 the mirror's files to know it:
 
