@@ -9,6 +9,7 @@ from ._dandi import (
 )
 from ._display import update_display
 from ._pending_deletions import report_pending_deletions
+from ._priority_blobs import backup_priority_blobs
 from ._update_manifest import update_manifest
 
 __all__ = [
@@ -18,6 +19,7 @@ __all__ = [
     "backup_dandi_blobs",
     "backup_dandi_nonblobs",
     "backup_dandi_zarr",
+    "backup_priority_blobs",
     "cleanup_misplaced_dandi_blobs",
     "copy_and_record",
     "is_checksum_cache",

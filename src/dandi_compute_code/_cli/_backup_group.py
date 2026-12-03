@@ -10,6 +10,7 @@ from ..backup import (
     backup_dandi_blobs,
     backup_dandi_nonblobs,
     backup_dandi_zarr,
+    backup_priority_blobs,
     cleanup_misplaced_dandi_blobs,
     report_blob_copies,
     report_pending_deletions,
@@ -61,6 +62,17 @@ def _backup_blobs(task_id: int) -> None:
     Backup DANDI blob directories correspond to the `task_id`.
     """
     backup_dandi_blobs(task_id)
+
+
+# dandicompute backup priority-blobs
+@_backup_group.command(name="priority-blobs")
+def _backup_priority_blobs() -> None:
+    """
+    Copy the blobs of qualifying AIND assets that the mirror does not hold yet.
+
+    Leaves every other blob, and any blob already mirrored, to `dandicompute backup blobs`.
+    """
+    backup_priority_blobs()
 
 
 # dandicompute backup zarr <int>
