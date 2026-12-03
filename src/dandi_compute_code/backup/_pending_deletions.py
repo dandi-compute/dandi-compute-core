@@ -424,6 +424,7 @@ def report_pending_deletions(
     Print the summary of the blobs waiting to be deleted, or with ``overdue_days`` check none is overdue.
 
     Returns the exit status: 1 when a blob is overdue, 2 when the record cannot be read for that check, else 0.
+    A record that does not exist yet in an existing directory counts as nothing pending.
     """
     record = str(record_path or NOT_IN_BUCKET_RECORD_PATH)
     if grace_days is not None:
@@ -433,6 +434,13 @@ def report_pending_deletions(
     if overdue_days is not None:
         try:
             pending = pending_blobs(record)
+        except FileNotFoundError as error:
+            # The record is created on the first blob found missing, but a missing directory means a wrong path.
+            if not os.path.isdir(os.path.dirname(os.path.abspath(record))):
+                print("Could not read the record {}: {}".format(record, error))
+                return 2
+            print("No blob found missing from the bucket yet, so nothing is pending deletion.")
+            return 0
         except OSError as error:
             print("Could not read the record {}: {}".format(record, error))
             return 2
