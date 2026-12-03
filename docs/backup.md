@@ -60,6 +60,19 @@ for each blob it copies, and still downloads into a temporary file. Until Decemb
 close to a million a day, to copy a few hundred. When a prefix cannot be listed, the task still copies that
 prefix the old way.
 
+`backup_priority_blobs_deployment.sh` runs `dandicompute backup priority-blobs`. It fetches the content IDs
+that qualify for the AIND ephys pipeline and copies each one the mirror does not hold yet, to the path
+`resolve_blob_path` expects. A new qualifying asset then does not wait for the blob array, which can take
+two days to reach its prefix. It lists each missing blob by its key, one request each, and copies the
+missing ones with one `s5cmd run`. Its copies go into the ledger of blob copies like the array's. It never
+checks the size of a blob the mirror already holds. The blob array does that. It is meant to run every few
+hours, for example with this line in the crontab of dandi-compute-runner and a `priority-blobs` kind in
+`backup.sh`:
+
+```bash
+15 */4 * * * /orcd/data/dandi/001/dandi-compute/dandi-compute-runner/launcher/backup.sh priority-blobs > /dev/null 2>&1
+```
+
 `verify_blobs_backup_deployment.sh` runs `dandicompute backup verify-blobs` every morning at 11:30. It lists
 directories only, so it can run while the blob array is still copying. It fails, and the Check backup
 workflow emails its log's tail, when a blob head is missing from its assigned partition or misplaced on

@@ -63,7 +63,7 @@ def backup_dandi_blobs(task_id: int, /) -> None:
             listed += len(s3_objects)
             to_copy += len(blobs)
             if blobs:
-                _copy_blobs(blobs, prefix=blob_subdirectory)
+                copy_blobs(blobs, description=f"blobs/{blob_subdirectory}/")
         print(
             f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} listed through {top_blob_hexcode}{sub_blob_hexcode_1:01x}f:"
             f" {listed} blobs in the bucket, {to_copy} of them missing from the mirror or of another size",
@@ -91,21 +91,21 @@ def _blobs_to_copy(*, s3_objects: list[S3Object], prefix_directory: pathlib.Path
 
 
 @beartype.beartype
-def _copy_blobs(blobs: list[tuple[str, pathlib.Path]], /, *, prefix: str) -> None:
+def copy_blobs(blobs: list[tuple[str, pathlib.Path]], /, *, description: str) -> None:
     """
     Copy these blobs with one ``s5cmd run``, which prints ``cp s3://... <path>`` for each, as ``cp`` does.
 
     Without ``--if-size-differ`` its ``cp`` sends no HEAD request, and a source without a wildcard is not
     listed either.
     """
-    with tempfile.NamedTemporaryFile(mode="w", prefix=f"backup-blobs-{prefix}-", suffix=".txt") as command_file:
+    with tempfile.NamedTemporaryFile(mode="w", prefix="backup-blobs-", suffix=".txt") as command_file:
         for key, blob_path in blobs:
             source = shlex.quote(f"s3://{_BUCKET}/{key}")
             command_file.write(f"cp --raw {source} {shlex.quote(str(blob_path))}\n")
         command_file.flush()
         command = f"s5cmd run {command_file.name}"
         # Flushed first, so that each command comes before its output.
-        print(f"{command}  # {len(blobs)} blobs of blobs/{prefix}/", flush=True)
+        print(f"{command}  # {len(blobs)} blobs of {description}", flush=True)
         copy_and_record(command=command)
 
 
