@@ -58,6 +58,18 @@ classes:
         inlined_as_list: false
         required: false
 
+      excluded_dandisets:
+        description: >-
+          Dandisets whose assets this pipeline never forms job capsules for, keyed by
+          six-digit Dandiset ID. The value records why, usually the URL of the issue
+          that reports the problem. An asset is excluded when any Dandiset it is used
+          in is listed. Explicitly requested content IDs are not filtered.
+        range: ExcludedDandiset
+        multivalued: true
+        inlined: true
+        inlined_as_list: false
+        required: false
+
       max_new_capsules_per_day:
         description: >-
           Upper bound on the number of new job capsules formed for this pipeline per UTC
@@ -128,6 +140,23 @@ classes:
       params:
         description: The registered parameter set name this dispatcher is dedicated to.
         identifier: true
+        range: string
+        required: true
+
+  ExcludedDandiset:
+    description: >-
+      One Dandiset excluded from a pipeline, with the reason it is excluded.
+    attributes:
+      dandiset_id:
+        description: The six-digit Dandiset ID.
+        identifier: true
+        range: string
+        required: true
+
+      reason:
+        description: >-
+          Why the Dandiset is excluded, usually the URL of the issue that reports
+          the problem.
         range: string
         required: true
 

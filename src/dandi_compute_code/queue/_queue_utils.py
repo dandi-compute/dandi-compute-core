@@ -526,6 +526,26 @@ def _load_pipeline_config() -> dict:
 
 
 @beartype.beartype
+def _drop_excluded_dandisets(*, content_ids: list[str], excluded_dandiset_ids: Collection[str]) -> list[str]:
+    """Return *content_ids* without those used in any of *excluded_dandiset_ids*, keeping their order."""
+    if not excluded_dandiset_ids:
+        return content_ids
+
+    content_id_to_dandiset_path = _load_content_id_to_usage_dandiset_path()
+    kept_content_ids = [
+        content_id
+        for content_id in content_ids
+        if not any(
+            dandiset_id in excluded_dandiset_ids for dandiset_id in content_id_to_dandiset_path.get(content_id, {})
+        )
+    ]
+    dropped_count = len(content_ids) - len(kept_content_ids)
+    if dropped_count:
+        _log.info("Dropped %d content IDs from excluded Dandisets %s", dropped_count, sorted(excluded_dandiset_ids))
+    return kept_content_ids
+
+
+@beartype.beartype
 def _order_content_ids_for_uniform_dandiset_sampling(*, content_ids: list[str]) -> list[str]:
     """Return content IDs ordered by randomized round-robin across source Dandisets."""
     content_id_to_dandiset_path = _load_content_id_to_usage_dandiset_path()
