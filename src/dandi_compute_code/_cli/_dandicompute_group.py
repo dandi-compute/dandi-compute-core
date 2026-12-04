@@ -12,6 +12,7 @@ from ._styled_echo import _styled_echo
 from .._base_directory import _DEFAULT_BASE_DIRECTORY
 from .._configure_logging import _configure_logging
 from ..aind_ephys_pipeline import prepare_aind_ephys_job, submit_job
+from ..dandiset import CapsuleCopyReport, CapsulePruneReport, copy_job_capsules, prune_job_capsules
 from ..dandiset._globals import _FAILED_RUNS_ARCHIVE_DANDISET_ID, _JOB_CAPSULES_DANDISET_ID
 from ..dandiset._job_id import _normalize_job_id
 from ..queue import (
@@ -830,7 +831,7 @@ def _parse_bare_job_ids(job_ids: str, /) -> list[str]:
 # dandicompute archive
 @_dandicompute_group.group(name="archive")
 def _archive_group() -> None:
-    """Move capsules into the failed runs archive (001873) or delete them from it."""
+    """Move, copy, prune or delete capsules of the failed runs archive (001873)."""
     pass
 
 
@@ -961,6 +962,257 @@ def _archive_add_command(
         lines.append(f"Once the cause is fixed, retry them with `{retry_command}`. A half-moved capsule is completed.")
         click.secho("\n".join(lines), fg="red", err=True)
         raise SystemExit(1)
+
+
+_workers_option = click.option(
+    "--workers",
+    "workers",
+    help="How many capsules are handled at once.",
+    required=False,
+    type=click.IntRange(min=1),
+    default=4,
+    show_default=True,
+)
+
+
+# dandicompute archive copy [OPTIONS]
+@_archive_group.command(name="copy")
+@click.option(
+    "--job",
+    "job_ids",
+    help="Copy the capsules with these job IDs, separated by commas, without the 'job-' prefix "
+    "(e.g. '260916a1b2c3' or '260916a1b2c3,260917d4e5f6-2').",
+    required=True,
+    type=str,
+)
+@click.option(
+    "--dandiset-id",
+    "dandiset_id",
+    help="Dandiset ID capsules are copied from. It is never modified.",
+    required=False,
+    type=str,
+    default=_JOB_CAPSULES_DANDISET_ID,
+    show_default=True,
+)
+@click.option(
+    "--archive-dandiset-id",
+    "archive_dandiset_id",
+    help="Dandiset ID capsules are copied to.",
+    required=False,
+    type=str,
+    default=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
+    show_default=True,
+)
+@_workers_option
+@click.option(
+    "--base",
+    "base_directory",
+    help="Path to the structured base directory. Zarr assets are staged in its processing/ directory. "
+    f"Defaults to {_DEFAULT_BASE_DIRECTORY} when it exists, and otherwise to the system's temporary directory.",
+    required=False,
+    type=click.Path(exists=True, file_okay=False, path_type=pathlib.Path),
+    default=None,
+)
+@click.option(
+    "--test",
+    "test",
+    help="Preserve the temporary tree used to copy Zarr assets instead of cleaning it up.",
+    required=False,
+    is_flag=True,
+    default=False,
+)
+@click.option(
+    "--silent",
+    help="Suppress informational log output.",
+    required=False,
+    is_flag=True,
+    default=False,
+)
+def _archive_copy_command(
+    job_ids: str,
+    dandiset_id: str,
+    archive_dandiset_id: str,
+    workers: int = 4,
+    base_directory: pathlib.Path | None = None,
+    test: bool = False,
+    silent: bool = False,
+) -> None:
+    """
+    Copy the --job capsules into the archive, leaving the source untouched.
+
+    Blob assets are copied on the server, reusing the same blob. Zarr assets are downloaded
+    and uploaded again. An asset already in the archive with the same content is skipped, and
+    one at the same path with different content is reported as a conflict and left alone.
+    Running it again is safe. Remove the copied capsules from --dandiset-id with `archive prune`.
+    """
+    requested_job_ids = _parse_bare_job_ids(job_ids)
+    if dandiset_id == archive_dandiset_id:
+        raise click.UsageError("--dandiset-id and --archive-dandiset-id must differ.")
+
+    _configure_logging(silent=silent)
+    _require_dandi_api_key()
+    _require_dandi_devel()
+
+    if base_directory is None and _DEFAULT_BASE_DIRECTORY.is_dir():
+        base_directory = _DEFAULT_BASE_DIRECTORY
+    reports = copy_job_capsules(
+        job_ids=requested_job_ids,
+        source_dandiset_id=dandiset_id,
+        target_dandiset_id=archive_dandiset_id,
+        workers=workers,
+        base_directory=base_directory,
+        test=test,
+    )
+    for report in reports:
+        _echo_copy_report(report)
+
+    failed = [report for report in reports if report.failed]
+    summary = f"\nCopied {len(reports) - len(failed)} of {len(reports)} capsule(s) into Dandiset {archive_dandiset_id}."
+    _styled_echo(text=summary, color="red" if failed else "green")
+    if failed:
+        failed_job_ids = ",".join(_bare_job_id(report.job_id) for report in failed)
+        click.secho(
+            f"Once the cause is fixed, retry with `dandicompute archive copy --job {failed_job_ids}`.",
+            fg="red",
+            err=True,
+        )
+        raise SystemExit(1)
+
+
+@beartype.beartype
+def _echo_copy_report(report: CapsuleCopyReport, /) -> None:
+    """Print one capsule's copy outcome."""
+    color = "red" if report.failed else "green"
+    _styled_echo(text=f"\n{_bare_job_id(report.job_id)}: {report.capsule_path or '(not found)'}", color=color)
+    _styled_echo(
+        text=f"  copied {len(report.copied)}, skipped {len(report.skipped)}, "
+        f"conflicts {len(report.conflicts)}, errors {len(report.errors)}",
+        color=color,
+    )
+    for path, reason in report.conflicts.items():
+        _styled_echo(text=f"  conflict {path}: {reason}", color="red")
+    for path, reason in report.errors.items():
+        _styled_echo(text=f"  error {path}: {reason}", color="red")
+
+
+# dandicompute archive prune [OPTIONS]
+@_archive_group.command(name="prune")
+@click.option(
+    "--job",
+    "job_ids",
+    help="Prune the capsules with these job IDs, separated by commas, without the 'job-' prefix "
+    "(e.g. '260916a1b2c3' or '260916a1b2c3,260917d4e5f6-2').",
+    required=True,
+    type=str,
+)
+@click.option(
+    "--dry-run",
+    "dry_run",
+    help="Report what would be deleted, and why each capsule passes or fails, without deleting anything.",
+    required=False,
+    is_flag=True,
+    default=False,
+)
+@click.option(
+    "--dandiset-id",
+    "dandiset_id",
+    help="Dandiset ID capsules are deleted from.",
+    required=False,
+    type=str,
+    default=_JOB_CAPSULES_DANDISET_ID,
+    show_default=True,
+)
+@click.option(
+    "--archive-dandiset-id",
+    "archive_dandiset_id",
+    help="Dandiset ID that must already hold each capsule's content. It is never modified.",
+    required=False,
+    type=str,
+    default=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
+    show_default=True,
+)
+@_workers_option
+@click.option(
+    "--silent",
+    help="Suppress informational log output.",
+    required=False,
+    is_flag=True,
+    default=False,
+)
+def _archive_prune_command(
+    job_ids: str,
+    dry_run: bool,
+    dandiset_id: str,
+    archive_dandiset_id: str,
+    workers: int = 4,
+    silent: bool = False,
+) -> None:
+    """
+    Delete the --job capsules from --dandiset-id once the archive holds them.
+
+    Both Dandisets are read from the live API right before deleting. Every asset of a capsule
+    must be in --archive-dandiset-id at the same path with identical content (the same blob,
+    the same digest, or the same checksum of a fully uploaded Zarr). If any asset fails,
+    nothing of that capsule is deleted. Only the asset IDs that were checked are deleted.
+    """
+    requested_job_ids = _parse_bare_job_ids(job_ids)
+    if dandiset_id.strip() == archive_dandiset_id.strip():
+        raise click.UsageError("--dandiset-id and --archive-dandiset-id must differ.")
+
+    _configure_logging(silent=silent)
+    if not dry_run:
+        _require_dandi_api_key()
+
+    reports = prune_job_capsules(
+        job_ids=requested_job_ids,
+        source_dandiset_id=dandiset_id,
+        target_dandiset_id=archive_dandiset_id,
+        dry_run=dry_run,
+        workers=workers,
+    )
+    for report in reports:
+        _echo_prune_report(report)
+
+    failed = [report for report in reports if report.failed]
+    verb = "would pass" if dry_run else "were pruned from"
+    summary = f"\n{len(reports) - len(failed)} of {len(reports)} capsule(s) {verb} Dandiset {dandiset_id}."
+    _styled_echo(text=summary, color="red" if failed else "green")
+    if failed:
+        raise SystemExit(1)
+
+
+@beartype.beartype
+def _echo_prune_report(report: CapsulePruneReport, /) -> None:
+    """Print one capsule's prune outcome, with the reason for every asset that failed the check."""
+    color = "red" if report.failed else ("yellow" if report.dry_run else "green")
+    _styled_echo(text=f"\n{_bare_job_id(report.job_id)}: {report.capsule_path or '(not found)'}", color=color)
+    if report.error is not None:
+        _styled_echo(text=f"  FAIL, nothing deleted: {report.error}", color="red")
+        return
+    if report.note is not None:
+        _styled_echo(text=f"  nothing to delete: {report.note}", color=color)
+        return
+    if report.failures:
+        _styled_echo(
+            text=f"  FAIL, nothing deleted: {len(report.failures)} of "
+            f"{len(report.failures) + len(report.verified)} asset(s) are not confirmed in the archive",
+            color="red",
+        )
+        for path, reason in report.failures.items():
+            _styled_echo(text=f"    {path}: {reason}", color="red")
+        return
+    if report.dry_run:
+        _styled_echo(text=f"  PASS, would delete {len(report.verified)} verified asset(s):", color=color)
+        for path, asset_id in report.verified.items():
+            _styled_echo(text=f"    {path} ({asset_id})", color=color)
+        return
+    _styled_echo(text=f"  deleted {len(report.deleted)} verified asset(s)", color=color)
+    if report.not_deleted:
+        _styled_echo(
+            text=f"  {len(report.not_deleted)} asset(s) changed after the check and were left in place:", color="red"
+        )
+        for path in report.not_deleted:
+            _styled_echo(text=f"    {path}", color="red")
 
 
 # dandicompute archive delete [OPTIONS]

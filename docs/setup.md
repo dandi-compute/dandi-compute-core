@@ -112,6 +112,29 @@ Capsules are archived only by job ID. Pick the ones to archive from the `job_id`
 
 A capsule that fails to move is left in `001697` and the rest are still archived. The command then lists what moved and what failed, prints a `--job` command to retry the failures, and exits non-zero. The summary also lists any job IDs skipped as already archived. Rerunning the same `--job` list after a partial success is safe, since the moved capsules are skipped. A retry completes a capsule that an earlier attempt left half uploaded to the archive, in both Dandisets. Assets already there are skipped, the rest are uploaded, and only then is the source deleted. Once a failed capsule is archived, the next `jobs create` sees no capsule for that asset and forms a fresh one.
 
+#### Copy, then prune
+
+A faster, two-step alternative to `archive add` copies capsules into `001873` first and deletes them from `001697` only once the copy is confirmed.
+
+```bash
+dandicompute archive copy --job 260916a1b2c3,260917d4e5f6-2              # copy into 001873, 001697 untouched
+dandicompute archive prune --job 260916a1b2c3,260917d4e5f6-2 --dry-run   # report what would be deleted, and why
+dandicompute archive prune --job 260916a1b2c3,260917d4e5f6-2             # delete the confirmed capsules from 001697
+```
+
+Both take `--job` exactly as `archive add` does. Both read each capsule's assets from the live DANDI API, not from `assets.jsonld`, and handle capsules in parallel. `--workers` sets how many at once, 4 by default. A failure in one capsule never stops the others. Each prints a summary per capsule and exits non-zero when any capsule failed.
+
+`archive copy` never modifies or deletes anything in `001697`. A blob asset is copied on the server. The new asset in `001873` reuses the same blob and the source's metadata, so nothing is downloaded. The server never lets one Dandiset reuse another's Zarr, so a Zarr asset is still downloaded and uploaded again. `001873`'s `dandiset.yaml` is read once per run for that, and only when there is a Zarr to copy. An asset already in `001873` at the same path with the same content is skipped. That is the same blob ID or digest, or for a Zarr the same checksum of a complete upload. An asset at the same path with other content is reported as a conflict and left alone. A rerun is therefore safe, and it completes a capsule left half moved by an earlier `archive add`.
+
+`archive prune` only deletes from `001697`, and only what is confirmed in `001873`. Right before deleting, it reads both Dandisets from the live API. Every asset of the capsule in `001697` must have an asset in `001873` at the same path with identical content.
+
+- A blob must have the same blob ID, or, if it was uploaded separately, the same SHA-256 or DANDI ETag digest.
+- A Zarr must have the same checksum, and its upload to `001873` must be complete, not pending or ingesting.
+
+If any asset fails the check, nothing of that capsule is deleted, and each failing asset is listed with the reason. Otherwise exactly the asset IDs that were checked are deleted. An asset added or replaced in `001697` after the check has a new ID, so it is never deleted, and the capsule is reported as failed so it can be pruned again. `--dry-run` runs every check and lists what would be deleted, without deleting anything. Giving the same Dandiset as source and target is refused.
+
+Run `dandicompute jobs refresh` afterwards, as with `archive add`, to update both `jobs.tsv` tables.
+
 To throw away capsules that were never claimed, for example after changing a parameter set, delete them instead of archiving:
 
 ```bash

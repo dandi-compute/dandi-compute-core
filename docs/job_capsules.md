@@ -120,6 +120,7 @@ stateDiagram-v2
     pending --> archived: archive add --job ID
     stalled --> archived: archive add --job ID
     failed --> archived: archive add --job ID
+    failed --> archived: archive copy, then archive prune
     archived --> [*]
     successful --> [*]
 ```
@@ -132,7 +133,7 @@ stateDiagram-v2
 | `successful` | `derivatives/`, and no failed step in `logs/trace.txt` | Every step ended done and the outputs were uploaded. |
 | `unknown` | None of the above | Also the fallback for a status cell in `jobs.tsv` that is empty or unrecognised. |
 
-`archived` is not a status. An archived capsule has moved to `001873`, where it keeps whichever status it had. Asking `archive add --job` to archive a capsule that is already in `001873` and no longer in `001697` is not an error. The capsule is reported as already archived and skipped.
+`archived` is not a status. An archived capsule has moved to `001873`, where it keeps whichever status it had. Asking `archive add --job` to archive a capsule that is already in `001873` and no longer in `001697` is not an error. The capsule is reported as already archived and skipped. `archive copy` followed by `archive prune` reaches the same state in two steps, and deletes from `001697` only what is confirmed in `001873` (see [Setup](setup.md)).
 
 ### Failed steps
 

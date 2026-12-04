@@ -9,7 +9,7 @@ packages = ["src/dandi_compute_code"]
 
 [project]
 name = "dandi-compute-code"
-version = "0.13.6"
+version = "0.13.7"
 authors = [
   { name="Cody Baker", email="cody.c.baker.phd@gmail.com" },
 ]
@@ -26,6 +26,7 @@ dependencies = [
     "linkml-runtime>=1.10.0,<2",
     # The S3 backup, formerly https://github.com/dandi/simple-s3-backup.
     "PyYAML",
+    "requests",
     "s5cmd",
     "tabulate2",
 ]

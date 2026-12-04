@@ -57,6 +57,7 @@ Every command takes `--base`, defaulting to `/orcd/data/dandi/001/dandi-compute`
     │       ├── dandiset.yaml
     │       └── derivatives/.../job-{id}/
     ├── move-capsule-XXXXXXXX/   # temporary, while `archive add` moves a capsule
+    ├── copy-capsules-XXXXXXXX/  # temporary, while `archive copy` copies Zarr assets
     ├── dandicompute-dispatch-{pipeline}-{YYYYMMDD-HHMMSS}/   # one per dispatch
     │   └── task-{array job}-{task}/
     ├── derivatives/logs/dandicompute-dispatch-{pipeline}/   # manifests, scripts, array logs
@@ -72,7 +73,7 @@ Every command takes `--base`, defaulting to `/orcd/data/dandi/001/dandi-compute`
 | `processing/prepare-job-*` | `prepare aind`, `jobs create` | Nothing automatic |
 | `processing/dandicompute-dispatch-*` | `jobs dispatch` | `dandicompute clean --dispatch`, once no dispatcher is live and the directory is old enough |
 | `processing/derivatives/logs/` | `jobs dispatch` and its array tasks | Never. It is the permanent dispatch record. |
-| temporary trees from `jobs refresh`, `issues`, `archive add` | Those commands | The same command on success. Kept with `--test`, or when a step fails. |
+| temporary trees from `jobs refresh`, `issues`, `archive add`, `archive copy` | Those commands | The same command on success. Kept with `--test`, or when a step fails. |
 
 :::{important}
 A capsule's `submit.sh` runs against its **preparation tree**, by absolute path. The pipeline writes its intermediate results, logs and outputs there, and its closing `dandi upload` uploads from there. The copy of `code/` an array task downloads is used only to claim the capsule and read the script. A preparation tree must therefore stay in place until its capsule has run.
@@ -204,7 +205,7 @@ Up to v1.4.1, an AIND capsule passes the blob to the job dispatch step as `--nwb
 
 | Service | Address | Used for |
 |---|---|---|
-| DANDI Archive API | `dandiarchive.org` | Uploading, downloading, deleting and moving capsules, through the DANDI CLI and its Python client |
+| DANDI Archive API | `dandiarchive.org` | Uploading, downloading, deleting and moving capsules, through the DANDI CLI and its Python client. `archive copy` and `archive prune` call its REST API directly. |
 | DANDI S3 bucket | `dandiarchive.s3.amazonaws.com/dandisets/{id}/draft/assets.jsonld` | The full asset listing of a Dandiset, read by every queue command |
 | `dandi-cache/qualifying-aind-content-ids` | GitHub raw, `qualifying_aind_content_ids.jsonl.gz` | Which assets qualify for `aind+ephys` |
 | `dandi-cache/qualifying-lfp-content-ids` | GitHub raw, `qualifying_lfp_content_ids.jsonl.gz` | Which assets qualify for `lfp`. A looser superset of the AIND list. |
