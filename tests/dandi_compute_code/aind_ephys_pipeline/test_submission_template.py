@@ -415,11 +415,11 @@ def _relative_files(directory: pathlib.Path, /) -> dict[str, str]:
     return files
 
 
-_EXPECTED_MULTI_PROBE_VISUALIZATION = {
+_EXPECTED_MULTI_PROBE_OUTPUTS = {
     "quality_control.json": "qc\n",
-    "visualization_output.json": "links\n",
-    "ProbeA/error.txt": "ProbeA error\n",
-    "ProbeB/error.txt": "ProbeB error\n",
+    "visualization/visualization_output.json": "links\n",
+    "visualization/ProbeA/error.txt": "ProbeA error\n",
+    "visualization/ProbeB/error.txt": "ProbeB error\n",
     "quality_control/ProbeA/drift_map.png": "ProbeA drift\n",
     "quality_control/ProbeA/traces_raw.pdf": "ProbeA traces\n",
     "quality_control/ProbeB/drift_map.png": "ProbeB drift\n",
@@ -441,8 +441,14 @@ def test_submission_script_keeps_each_probes_visualization_and_quality_control_o
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     derivatives = capsule["capsule"] / "derivatives"
-    assert sorted(path.name for path in derivatives.iterdir()) == ["nwb", "postprocessed", "visualization"]
-    assert _relative_files(derivatives / "visualization") == _EXPECTED_MULTI_PROBE_VISUALIZATION
+    assert sorted(path.name for path in derivatives.iterdir()) == [
+        "nwb",
+        "postprocessed",
+        "quality_control",
+        "quality_control.json",
+        "visualization",
+    ]
+    assert _relative_files(derivatives) == _EXPECTED_MULTI_PROBE_OUTPUTS
     assert not capsule["results"].exists()
 
 
@@ -501,12 +507,17 @@ def test_submission_script_keeps_each_streams_quality_control_output_without_vis
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "mv:" not in completed.stderr
     derivatives = capsule["capsule"] / "derivatives"
-    assert sorted(path.name for path in derivatives.iterdir()) == ["nwb", "postprocessed", "visualization"]
+    assert sorted(path.name for path in derivatives.iterdir()) == [
+        "nwb",
+        "postprocessed",
+        "quality_control",
+        "quality_control.json",
+    ]
     expected_files = {"quality_control.json": "qc\n"}
     for stream in streams:
         expected_files[f"quality_control/{stream}/drift_map.png"] = f"{stream} drift\n"
         expected_files[f"quality_control/{stream}/traces_raw.pdf"] = f"{stream} traces\n"
-    assert _relative_files(derivatives / "visualization") == expected_files
+    assert _relative_files(derivatives) == expected_files
     assert not capsule["results"].exists()
 
 
@@ -526,7 +537,8 @@ def test_submission_script_drops_visualization_output_an_earlier_run_left_when_a
     assert first_run.returncode == 0, first_run.stdout + first_run.stderr
     assert second_run.returncode == 0, second_run.stdout + second_run.stderr
     derivatives = capsule["capsule"] / "derivatives"
-    assert _relative_files(derivatives / "visualization") == {
+    assert not (derivatives / "visualization").exists()
+    assert _relative_files(derivatives) == {
         "quality_control.json": "qc\n",
         "quality_control/ProbeA/drift_map.png": "ProbeA drift\n",
         "quality_control/ProbeA/traces_raw.pdf": "ProbeA traces\n",
@@ -603,6 +615,12 @@ def test_submission_script_replaces_outputs_a_requeued_run_already_moved(capsule
     assert first_run.returncode == 0, first_run.stdout + first_run.stderr
     assert second_run.returncode == 0, second_run.stdout + second_run.stderr
     derivatives = capsule["capsule"] / "derivatives"
-    assert sorted(path.name for path in derivatives.iterdir()) == ["nwb", "postprocessed", "visualization"]
-    assert _relative_files(derivatives / "visualization") == _EXPECTED_MULTI_PROBE_VISUALIZATION
+    assert sorted(path.name for path in derivatives.iterdir()) == [
+        "nwb",
+        "postprocessed",
+        "quality_control",
+        "quality_control.json",
+        "visualization",
+    ]
+    assert _relative_files(derivatives) == _EXPECTED_MULTI_PROBE_OUTPUTS
     assert list((derivatives / "nwb").iterdir()) == []
