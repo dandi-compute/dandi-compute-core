@@ -26,7 +26,10 @@ from dandi_compute_code._cli import _dandicompute_group
         (["issues", "--help"], "Scan logs and write per-capsule and aggregate issue reports."),
         (["issues", "dump", "--help"], "Scan nextflow and slurm logs and write per-capsule issue records."),
         (["issues", "summarize", "--help"], "Summarize discovered issue lines by descending occurrence count."),
-        (["archive", "--help"], "Move capsules into the failed runs archive (001873) or delete them from it."),
+        (
+            ["archive", "--help"],
+            "Move, copy, prune or delete capsules of the failed runs archive (001873).",
+        ),
         (
             ["archive", "add", "--help"],
             "Archive the capsules of the given --job IDs.",
@@ -34,6 +37,14 @@ from dandi_compute_code._cli import _dandicompute_group
         (
             ["archive", "delete", "--help"],
             "Delete capsules from the failed runs archive (001873).",
+        ),
+        (
+            ["archive", "copy", "--help"],
+            "Copy the --job capsules into the archive, leaving the source untouched.",
+        ),
+        (
+            ["archive", "prune", "--help"],
+            "Delete the --job capsules from --dandiset-id once the archive holds them.",
         ),
     ],
 )
