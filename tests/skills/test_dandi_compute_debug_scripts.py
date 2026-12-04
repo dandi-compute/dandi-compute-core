@@ -1,0 +1,294 @@
+"""
+The scripts of the ``dandi-compute-debug`` agent skill, run offline on fixed text.
+
+The scripts are standalone tools in ``skills/``, not part of the package, so they are loaded by path.
+They decide which failed jobs are grouped together, and so which ones an assessment investigates.
+"""
+
+import importlib.util
+import json
+import pathlib
+import sys
+import types
+import urllib.error
+
+import pytest
+
+_SCRIPTS_DIRECTORY = pathlib.Path(__file__).parents[2] / "skills" / "dandi-compute-debug" / "scripts"
+
+
+def _load_script(name: str, /) -> types.ModuleType:
+    specification = importlib.util.spec_from_file_location(name, _SCRIPTS_DIRECTORY / f"{name}.py")
+    module = importlib.util.module_from_spec(specification)
+    # `issues` imports `fetch_job` by name, so the loaded module must be the one it finds
+    sys.modules[name] = module
+    specification.loader.exec_module(module)
+    return module
+
+
+fetch_job = _load_script("fetch_job")
+issues = _load_script("issues")
+build_report = _load_script("build_report")
+
+_TRACEBACK_LOG = """\
+Nov-29 10:00:00.000 [Task monitor] ERROR nextflow.processor.TaskProcessor - Error executing process > \
+'spikesort_lupin (spikesort-lupin)'
+
+Caused by:
+  Process `spikesort_lupin (spikesort-lupin)` terminated with an error exit status (1)
+
+Command executed:
+
+  ./run_capsule.sh
+
+Command exit status:
+  1
+
+Command output:
+  Running lupin
+
+Command error:
+  Traceback (most recent call last):
+    File "run_capsule.py", line 10, in <module>
+  ZeroDivisionError: division by zero
+
+Work dir:
+  /scratch/work/ab/cdef
+"""
+
+_KILLED_LOG = """\
+Nov-29 10:00:00.000 [Task monitor] ERROR nextflow.processor.TaskProcessor - Error executing process > \
+'preprocessing (preprocessing-1)'
+
+Command exit status:
+  137
+
+Command error:
+  .command.sh: line 2:   812 Killed                  python run_capsule.py
+
+Work dir:
+  /scratch/work/12/3456
+"""
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("log_text", "expected_failure"),
+    [
+        (_TRACEBACK_LOG, ("spikesort_lupin", 1, "ZeroDivisionError: division by zero")),
+        (_KILLED_LOG, ("preprocessing", 137, "Killed (exit status 137 — likely out of memory)")),
+        ("", (None, None, None)),
+    ],
+    ids=["traceback", "killed", "empty"],
+)
+def test_extract_failure(log_text: str, expected_failure: tuple) -> None:
+    """The process, exit status and key error line come from the last failed-process block."""
+    failure = issues.extract_failure(log_text)
+    assert failure == expected_failure
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    "message",
+    [
+        "nextflow.exception.AbortOperationException: Join mismatch for the following entries: key=[block0] values=[]",
+        "nextflow.exception.AbortOperationException: Join mismatch for the following entries: key=[block1] values=[]",
+        "Recording block0_imec0.ap: spikesort produced no output",
+    ],
+    ids=["join-mismatch", "join-mismatch-other-recording", "produced-no-output"],
+)
+def test_signature_groups_every_head_job_stop(message: str) -> None:
+    """The pre-1.5.3 and 1.5.3 messages of a head-job stop form one group, whatever the recording."""
+    message_signature = issues.signature(message)
+    assert message_signature == issues.signature(
+        "nextflow.exception.AbortOperationException: Join mismatch for the following entries: key=[a] values=[]"
+    )
+
+
+@pytest.mark.ai_generated
+def test_signature_normalizes_numbers_and_addresses() -> None:
+    message_signature = issues.signature("ValueError: got 384 channels at 0x7f3a2b")
+    assert message_signature == "ValueError: got <n> channels at <addr>"
+
+
+@pytest.mark.ai_generated
+def test_scan_reports_a_log_that_could_not_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed download forms a group of its own instead of passing for a job with no error details."""
+
+    def fail_to_get(url: str, /) -> bytes:
+        raise urllib.error.URLError("timed out")
+
+    monkeypatch.setattr(issues, "get", fail_to_get)
+    job = dict(job_id="job-x", prefix="p/job-x/", logs={"p/job-x/logs/nextflow.log": "0123456789"})
+
+    scanned = issues.scan(job)
+
+    assert scanned["message"].startswith("nextflow.log not read: URLError")
+    assert scanned["signature"] is not None
+
+
+def _queue_row(*, job_id: str, pipeline: str, failed_at: str) -> dict:
+    return dict(
+        job_id=job_id,
+        dandiset_id="000123",
+        within_dandiset_path="sub-a/sub-a_ecephys.nwb",
+        pipeline=pipeline,
+        version="1.5.2",
+        status="failed",
+        created_at="2026-11-20T00:05:00-05:00",
+        job_completion_time=failed_at,
+    )
+
+
+@pytest.mark.ai_generated
+def test_main_keeps_aind_jobs_that_failed_in_the_interval(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """The interval applies to the day a job failed, and jobs of other pipelines are skipped."""
+    rows = [
+        _queue_row(job_id="job-kept", pipeline="aind+ephys", failed_at="2026-11-30T12:00:00-05:00"),
+        _queue_row(job_id="job-lfp", pipeline="lfp", failed_at="2026-11-30T12:00:00-05:00"),
+        _queue_row(job_id="job-earlier", pipeline="aind+ephys", failed_at="2026-11-29T12:00:00-05:00"),
+    ]
+    paths = [dict(job_id=row["job_id"], path=f"d/{row['job_id']}/logs/nextflow.log", content_id="0") for row in rows]
+
+    def load_queue(dandiset: str, /) -> tuple[list[dict], list[dict]]:
+        return rows, paths
+
+    def get(url: str, /) -> bytes:
+        return _TRACEBACK_LOG.encode()
+
+    monkeypatch.setattr(issues, "load_queue", load_queue)
+    monkeypatch.setattr(issues, "get", get)
+    json_file_path = tmp_path / "issues.json"
+    monkeypatch.setattr(
+        sys, "argv", ["issues.py", "--since", "2026-11-30", "--until", "2026-11-30", "--json", str(json_file_path)]
+    )
+
+    issues.main()
+
+    groups = json.loads(json_file_path.read_text())
+    job_ids = [job["job_id"] for group in groups for job in group["jobs"]]
+    assert job_ids == ["job-kept"]
+
+
+@pytest.mark.ai_generated
+def test_main_writes_an_empty_list_when_nothing_failed(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """An empty triage replaces an issues.json left by an earlier run."""
+
+    def load_queue(dandiset: str, /) -> tuple[list[dict], list[dict]]:
+        return [], []
+
+    monkeypatch.setattr(issues, "load_queue", load_queue)
+    json_file_path = tmp_path / "issues.json"
+    json_file_path.write_text('[{"rank": 1}]')
+    monkeypatch.setattr(sys, "argv", ["issues.py", "--json", str(json_file_path)])
+
+    issues.main()
+
+    groups = json.loads(json_file_path.read_text())
+    assert groups == []
+
+
+_ROW = dict(
+    within_dandiset_path="sub-mouse1/sub-mouse1_ses-day2_ecephys.nwb",
+    dandiset_id="000123",
+    status="failed",
+    job_id="job-1",
+)
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("query", "expected_match"),
+    [
+        ({"dandiset": ["000123"]}, True),
+        ({"dandiset": ["000999"]}, False),
+        ({"subject": ["mouse1"], "session": ["day2"]}, True),
+        ({"subject": ["mouse2"]}, False),
+        ({"dandiset": ["000123"], "status": ["success"]}, False),
+        ({"job": ["job-1"], "status": ["failed"]}, True),
+    ],
+    ids=["dandiset", "other-dandiset", "subject-and-session", "other-subject", "other-status", "job-and-status"],
+)
+def test_matches_page_filter(query: dict, expected_match: bool) -> None:
+    match = fetch_job.matches_page_filter(row=_ROW, query=query)
+    assert match == expected_match
+
+
+@pytest.mark.ai_generated
+def test_main_refuses_a_page_link_without_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A link that would select every job is refused before any queue is read."""
+
+    def load_queue(dandiset: str, /) -> tuple[list[dict], list[dict]]:
+        pytest.fail("the queue was read for an unfiltered page link")
+
+    monkeypatch.setattr(fetch_job, "load_queue", load_queue)
+    monkeypatch.setattr(
+        sys, "argv", ["fetch_job.py", "https://dandi-compute.github.io/dandi-compute-page/?view=issues"]
+    )
+
+    with pytest.raises(SystemExit):
+        fetch_job.main()
+
+
+@pytest.mark.ai_generated
+def test_first_error_block_ends_before_the_work_dir() -> None:
+    block = fetch_job.first_error_block(_TRACEBACK_LOG)
+    assert block.splitlines()[-1] == "  ZeroDivisionError: division by zero"
+
+
+_REPORT = """\
+# ZeroDivisionError (spikesort_lupin)
+
+- **Verdict:** PIPELINE.
+
+## A. First cause
+
+### Evidence
+
+- a log line
+
+### Reproduce
+
+```bash
+# a shell comment, not a heading
+```
+
+## B. Second cause
+
+Text.
+"""
+
+
+@pytest.mark.ai_generated
+def test_collapse_nests_parts_and_evidence() -> None:
+    title, parts, block = build_report.collapse(text=_REPORT, number="003")
+
+    assert title == "003. ZeroDivisionError (spikesort_lupin)"
+    assert parts == ["A. First cause", "B. Second cause"]
+    assert block.count("<details>") == 4
+    assert block.count("</details>") == 4
+    assert "#### Reproduce" in block
+    assert "# a shell comment, not a heading" in block
+
+
+@pytest.mark.ai_generated
+def test_main_writes_a_record_with_one_final_newline(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """The record passes the end-of-file-fixer hook as written."""
+    intro_file_path = tmp_path / "intro.md"
+    intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nOne cause.\n")
+    report_file_path = tmp_path / "001-zero-division.md"
+    report_file_path.write_text(_REPORT)
+    record_file_path = tmp_path / "record.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["build_report.py", "--intro", str(intro_file_path), "--out", str(record_file_path), str(report_file_path)],
+    )
+
+    build_report.main()
+
+    record = record_file_path.read_text()
+    assert record.endswith("</details>\n")
+    assert not record.endswith("\n\n")
