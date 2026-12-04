@@ -172,6 +172,24 @@ def test_main_keeps_aind_jobs_that_failed_in_the_interval(
     assert job_ids == ["job-kept"]
 
 
+@pytest.mark.ai_generated
+def test_main_writes_an_empty_list_when_nothing_failed(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """An empty triage replaces an issues.json left by an earlier run."""
+
+    def load_queue(dandiset: str, /) -> tuple[list[dict], list[dict]]:
+        return [], []
+
+    monkeypatch.setattr(issues, "load_queue", load_queue)
+    json_file_path = tmp_path / "issues.json"
+    json_file_path.write_text('[{"rank": 1}]')
+    monkeypatch.setattr(sys, "argv", ["issues.py", "--json", str(json_file_path)])
+
+    issues.main()
+
+    groups = json.loads(json_file_path.read_text())
+    assert groups == []
+
+
 _ROW = dict(
     within_dandiset_path="sub-mouse1/sub-mouse1_ses-day2_ecephys.nwb",
     dandiset_id="000123",

@@ -43,12 +43,14 @@ def blob_url(blob_id, /):
 def load_queue(dandiset, /):
     """Return (jobs rows, paths rows) of a queue Dandiset, via its draft assets.jsonld."""
     assets = json.loads(get(f"{S3}/dandisets/{dandiset}/draft/assets.jsonld"))
-    urls = {}
-    for a in assets:
-        if a.get("path") in ("derivatives/jobs.tsv", "derivatives/paths.tsv"):
-            urls[a["path"]] = next(u for u in a["contentUrl"] if u.startswith(S3))
-    # the blob pins the queue state read, for an assessment's provenance
-    print(f"queue snapshot: {dandiset} derivatives/jobs.tsv {urls['derivatives/jobs.tsv']}", file=sys.stderr)
+    entries = {a["path"]: a for a in assets if a.get("path") in ("derivatives/jobs.tsv", "derivatives/paths.tsv")}
+    urls = {p: next(u for u in a["contentUrl"] if u.startswith(S3)) for p, a in entries.items()}
+    # the blob pins the queue state read, and its time bounds the failure days it can hold
+    print(
+        f"queue snapshot: {dandiset} derivatives/jobs.tsv {urls['derivatives/jobs.tsv']} "
+        f"modified {entries['derivatives/jobs.tsv'].get('dateModified')}",
+        file=sys.stderr,
+    )
     tables = {}
     for p, u in urls.items():
         tables[p] = list(csv.DictReader(io.StringIO(get(u).decode()), delimiter="\t"))

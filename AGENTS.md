@@ -22,7 +22,7 @@
 - Avoid excessive em-dashes, colons, and semicolons in written text such as documentation. Prefer breaking into separate, shorter sentences instead.
 - Favor defining one-word names for CLI flags, then map those onto longer, more explicit keyword arguments at the API level.
 - Keep inline comments sparse. Only explain non-obvious "why", not "what" the code does. Prefer self-documenting code and clear names over narration; do not annotate routine logic.
-- The scripts of the agent skills in `.claude/skills/` are standalone tools, run with `python3 -I` on the standard library alone (`check_nwb.py` also needs the scientific stack). So they skip the `beartype` rule, and a script imports a sibling script by name, since it has no package to import from relatively. Every other rule above applies to them.
+- The scripts of the agent skills in `.claude/skills/` are standalone tools, run on the standard library alone with `python3 -I`. `check_nwb.py` is the exception: it also needs the scientific stack and runs without `-I`. So they skip the `beartype` rule, and a script imports a sibling script by name, since it has no package to import from relatively. Every other rule above applies to them.
 
 ## Tests
 

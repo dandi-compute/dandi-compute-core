@@ -1,6 +1,6 @@
 """Combine per-issue reports into one markdown report that reads well as a GitHub issue comment.
 
-usage: python -I build_report.py --intro intro.md --out report-v1.5.2-common-issues.md \
+usage: python3 -I build_report.py --intro v1.5.2-intro.md --out 2026-12-07-v1.5.2-common-issues.md \
            reports/001-*.md reports/002-*.md ...
 
 intro.md holds the title, the scope paragraph and the cross-report sections (Summary, Actions by owner,

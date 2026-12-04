@@ -175,6 +175,9 @@ def main():
             )
 
     if not jobs:
+        # an empty list, so an issues.json left by an earlier run is not taken for this one
+        pathlib.Path(args.json).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(args.json).write_text("[]\n")
         print("no failed jobs match")
         return
     with concurrent.futures.ThreadPoolExecutor(6) as ex:

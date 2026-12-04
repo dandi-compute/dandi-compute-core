@@ -49,4 +49,4 @@ Working files go to a workspace folder. It holds `jobs/` (downloaded logs, which
 cd "$(mktemp -d)" && DANDI_DEBUG_DIR=$PWD/ws python3 -I <this repository>/.claude/skills/dandi-compute-debug/scripts/issues.py --version 1.5.2 --since 2026-11-30 --until 2026-11-30
 ```
 
-This should print a few failure groups of jobs that failed that day and write `ws/jobs/issues.json`. The tests in `tests/skills/` cover the scripts offline.
+This should print a few failure groups of jobs that failed that day and write `ws/jobs/issues.json`. The tests in `tests/skills/` cover `fetch_job.py`, `issues.py` and `build_report.py` offline.

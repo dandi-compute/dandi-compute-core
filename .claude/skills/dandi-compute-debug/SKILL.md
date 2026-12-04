@@ -25,7 +25,7 @@ The scripts in `scripts/` use only the standard library and need no credentials,
   - `derivatives/paths.tsv` has `job_id, path, content_id` for every file a job produced.
 - A blob id `abcdef…` lives at `https://dandiarchive.s3.amazonaws.com/blobs/abc/def/abcdef…`. A Zarr asset lives at `s3://dandiarchive/zarr/<id>/`. Both are public.
 - A job's files sit under `derivatives/dandisets-XXX/dandiset-<id>/<sub>/<asset>/pipeline-aind+ephys/<job_id>/`. The logs are in `logs/`: `nextflow.log` (older attempts in `nextflow.log.1` …), `*_slurm.log`, `trace.txt`, `report.html`, `timeline.html`, `dag.html`, `provenance.json`. Outputs are in `derivatives/`.
-- Jobs run on the MIT Engaging SLURM cluster with `job_dispatch.input = "nwb"`. The Nextflow config is `name-mit+engaging_revision-N.config`, in `src/dandi_compute_code/aind_ephys_pipeline/configs/` of this repository (dandi-compute-core). The dandi-compute wrapper, `src/dandi_compute_code/aind_ephys_pipeline/templates/submission_template.txt`, stops Nextflow at "Time limit is near", just before the head job's 48 h limit. Since dandi-compute-core#401 (2026-12-02) it then requeues the job, at most six times (`MAX_REQUEUES`), and the job reads as stalled meanwhile. So a job that failed this way has used every requeue, or SLURM refused one, and nothing reruns it. Before #401 the wrapper failed the job at the first stop.
+- Jobs run on the MIT Engaging SLURM cluster with `job_dispatch.input = "nwb"`. The Nextflow config is `name-mit+engaging_revision-N.config`, in `src/dandi_compute_code/aind_ephys_pipeline/configs/` of this repository (dandi-compute-core). The dandi-compute wrapper, `src/dandi_compute_code/aind_ephys_pipeline/templates/submission_template.txt`, stops Nextflow and says why in the SLURM log: `Time limit is near` just before the head job's 48 h limit, `Preempted` when SLURM preempts it (it runs on `mit_preemptable`), and `Stopped by SLURM` otherwise, as on a `scancel`. Since dandi-compute-core#401 (2026-12-02) it requeues a job after a time limit or a preemption, at most six times (`MAX_REQUEUES`), with a `requeueing` line each time. The job reads as stalled meanwhile. Before #401 the wrapper failed the job at the first stop. A capsule keeps the wrapper rendered into its `code/submit.sh` when it was formed, so a capsule created before #401 still runs the old one.
 
 ## 1b. Triage the whole Common Issues page
 
@@ -39,10 +39,16 @@ All filters are optional. `--version` accepts several versions, `--since`/`--unt
 
 This ports the page's grouping (last `Error executing process` block, then the key error line, then a normalized signature). It covers the main queue only, and skips test dandiset 001849 and the LFP pipeline's jobs. It prints every group with its job ids and writes `WS/jobs/issues.json`. It differs from the page in one way: all "Join mismatch" and "produced no output" errors form one group.
 
-A Join mismatch means some step produced no output for one recording. Since pipeline 1.5.3 it reads `Recording <id>: <step> produced no output`. **Before assigning such jobs to an agent, triage them yourself.** If `nextflow.log` has `[SIGTERM handler] Session aborted` and `failedCount=0`, and the SLURM log has `Time limit is near; stopping nextflow`, the head job was stopped at its 48 h limit while tasks waited in the queue. That's INFRA (known issue 002). Since #401 the SLURM log of the last attempt reads `Time limit is near and no requeue is left`, and the action goes to dandi-compute infra (section 1). Only jobs with a real failed or ignored task need the step investigated.
+A Join mismatch means some step produced no output for one recording. Since pipeline 1.5.3 it reads `Recording <id>: <step> produced no output`. **Before assigning such jobs to an agent, triage them yourself.** If `nextflow.log` has `[SIGTERM handler] Session aborted` and `failedCount=0`, the wrapper stopped the head job while tasks waited in the queue (section 1). That's INFRA (known issue 002), whichever stop line the SLURM log ends with. The SLURM log, which every attempt appends to, also picks the action for dandi-compute infra:
+
+- `SLURM refused to requeue`: the job still had requeues. Archive it so it runs again.
+- `requeueing` or `Requeued by SLURM` lines before the last stop: the job used its requeues and still did not finish. The time limit, the config or the partition has to change.
+- No such line, in a capsule created before #401: the old wrapper failed it at the first stop. Archive it so it runs again with requeues.
+- No such line and `Stopped by SLURM`, in a capsule created since #401: someone cancelled the job. List it without an action.
+
+Only jobs with a real failed or ignored task need the step investigated.
 
 To plan and launch investigations of the groups, follow steps 1 to 3 of the `dandi-compute-report` skill (`SKILL_DIR/../dandi-compute-report/SKILL.md`).
-
 
 ## 2. Fetch the job
 
