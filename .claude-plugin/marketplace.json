@@ -1,0 +1,17 @@
+{
+  "name": "dandi-compute-core",
+  "owner": {
+    "name": "DANDI Compute",
+    "url": "https://github.com/dandi-compute/dandi-compute-core"
+  },
+  "description": "Agent skills for assessing failed dandi-compute jobs of the AIND ephys pipeline.",
+  "plugins": [
+    {
+      "name": "pipeline-assessment",
+      "description": "Debug failed dandi-compute jobs one at a time (dandi-compute-debug) or as a whole assessment recorded in docs/assessments/ (dandi-compute-report).",
+      "source": "./skills",
+      "strict": false,
+      "skills": ["./"]
+    }
+  ]
+}

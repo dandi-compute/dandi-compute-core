@@ -1,0 +1,13 @@
+# Installs this repository's skills into .agents/skills/ and .claude/skills/
+# (see "Skills" in AGENTS.md). Restore with `apm install --frozen`.
+name: dandi-compute-core
+version: 0.0.0
+description: Agent skills for assessing failed dandi-compute pipeline jobs
+license: MIT
+targets:
+  - agent-skills
+  - claude
+dependencies:
+  apm:
+    - path: ./skills/dandi-compute-debug
+    - path: ./skills/dandi-compute-report

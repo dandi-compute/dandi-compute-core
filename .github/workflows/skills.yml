@@ -1,0 +1,35 @@
+name: Skills
+
+# Fails when apm.lock.yaml no longer matches apm.yml or the files under skills/,
+# which means `apm install` was not re-run after an edit.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install APM
+        run: pip install apm-cli==0.39.3
+
+      - name: Restore the skills from the lockfile
+        run: apm install --frozen
+
+      - name: Audit the installed skills
+        run: apm audit --ci

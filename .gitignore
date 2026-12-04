@@ -164,3 +164,12 @@ fabric.properties
 # Nextflow
 *.nextflow/
 uv.lock
+
+# Workspace of the dandi-compute-debug and dandi-compute-report skills
+/dandi-compute-debug/
+
+# Installed skill copies and APM's download cache. Skill sources live in skills/,
+# and `apm install --frozen` restores .agents/skills/ and .claude/skills/ from apm.lock.yaml.
+/.agents/
+/.claude/
+apm_modules/
