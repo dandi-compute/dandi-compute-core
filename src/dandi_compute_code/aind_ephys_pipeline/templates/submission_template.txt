@@ -193,6 +193,8 @@ move_output quality_control.json ../derivatives
 # Without FIGPACK_API_KEY the run leaves no `visualization/` or `visualization_output.json`.
 # An earlier run's are cleared rather than kept beside this run's outputs.
 rm -rf ../derivatives/visualization
+# TODO: remove once an AIND pipeline release no longer leaves empty visualization output
+# without Figpack links (https://github.com/dandi-compute/aind-ephys-results-collector/pull/1).
 rmdir visualization 2>/dev/null
 move_output visualization ../derivatives
 move_output visualization_output.json ../derivatives/visualization
