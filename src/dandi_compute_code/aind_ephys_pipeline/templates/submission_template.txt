@@ -186,11 +186,17 @@ cd $RESULTS_PATH
 move_output nwb ../derivatives
 move_output postprocessed ../derivatives
 # The trees are kept whole, since recordings with several probes or shanks reuse file names
-# in their own subfolders. `quality_control.json` refers to its plots as
-# `quality_control/{recording}/{plot}`, so it sits beside that folder.
+# in their own per-stream subfolders. `quality_control.json` refers to its plots as
+# `quality_control/{stream}/{plot}`, so it sits beside that folder.
+move_output quality_control ../derivatives
+move_output quality_control.json ../derivatives
+# Without FIGPACK_API_KEY the run leaves no `visualization/` or `visualization_output.json`.
+# An earlier run's are cleared rather than kept beside this run's outputs.
+rm -rf ../derivatives/visualization
+# TODO: remove once an AIND pipeline release no longer leaves empty visualization output
+# without Figpack links (https://github.com/dandi-compute/aind-ephys-results-collector/pull/1).
+rmdir visualization 2>/dev/null
 move_output visualization ../derivatives
-move_output quality_control ../derivatives/visualization
-move_output quality_control.json ../derivatives/visualization
 move_output visualization_output.json ../derivatives/visualization
 mv nextflow/* ../logs/
 # From release 1.5.0: the step commits, container tag and effective parameters of this run
