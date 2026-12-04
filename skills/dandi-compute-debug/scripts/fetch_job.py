@@ -23,9 +23,20 @@ import sys
 import urllib.parse
 import urllib.request
 
-# the workspace (jobs/, reports/, repro/, drafts/): $DANDI_DEBUG_DIR, else dandi-compute-debug/ at the repository root
-REPOSITORY = pathlib.Path(__file__).resolve().parents[4]
-WORKSPACE = pathlib.Path(os.environ.get("DANDI_DEBUG_DIR", REPOSITORY / "dandi-compute-debug")).resolve()
+
+def find_checkout(directory, /):
+    """The nearest directory, from this one up, that holds a .git entry, else this one."""
+    for candidate in (directory, *directory.parents):
+        if (candidate / ".git").exists():
+            return candidate
+    return directory
+
+
+# the workspace (jobs/, reports/, repro/, drafts/): $DANDI_DEBUG_DIR, else dandi-compute-debug/ at the root of the
+# current Git checkout, so a command run from inside the workspace still finds the same one
+WORKSPACE = pathlib.Path(
+    os.environ.get("DANDI_DEBUG_DIR", find_checkout(pathlib.Path.cwd()) / "dandi-compute-debug")
+).resolve()
 
 QUEUES = {"main": "001697", "archive": "001873"}
 S3 = "https://dandiarchive.s3.amazonaws.com"
@@ -44,7 +55,7 @@ def load_queue(dandiset, /):
     """Return (jobs rows, paths rows) of a queue Dandiset, via its draft assets.jsonld."""
     assets = json.loads(get(f"{S3}/dandisets/{dandiset}/draft/assets.jsonld"))
     entries = {a["path"]: a for a in assets if a.get("path") in ("derivatives/jobs.tsv", "derivatives/paths.tsv")}
-    urls = {p: next(u for u in a["contentUrl"] if u.startswith(S3)) for p, a in entries.items()}
+    urls = {p: next(u for u in a["contentUrl"] if u.startswith(S3 + "/")) for p, a in entries.items()}
     # the blob pins the queue state read, and its time bounds the failure days it can hold
     print(
         f"queue snapshot: {dandiset} derivatives/jobs.tsv {urls['derivatives/jobs.tsv']} "
@@ -140,6 +151,8 @@ def main():
             if rel.endswith(".zarr"):
                 # a Zarr asset's content_id is a DANDI Zarr id: a whole store, not one blob
                 print(f"zarr (not downloaded): {rel} -> s3://dandiarchive/zarr/{p['content_id']}/")
+            elif not (out / rel).resolve().is_relative_to(out.resolve()):
+                print(f"skipped, outside the job folder: {rel}", file=sys.stderr)
             elif args.all or rel.startswith("logs/"):
                 (out / rel).parent.mkdir(parents=True, exist_ok=True)
                 (out / rel).write_bytes(get(blob_url(p["content_id"])))

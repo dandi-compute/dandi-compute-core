@@ -1,7 +1,7 @@
 """
 The scripts of the ``dandi-compute-debug`` agent skill, run offline on fixed text.
 
-The scripts are standalone tools in ``.claude/skills/``, not part of the package, so they are loaded by path.
+The scripts are standalone tools in ``skills/``, not part of the package, so they are loaded by path.
 They decide which failed jobs are grouped together, and so which ones an assessment investigates.
 """
 
@@ -14,7 +14,7 @@ import urllib.error
 
 import pytest
 
-_SCRIPTS_DIRECTORY = pathlib.Path(__file__).parents[2] / ".claude" / "skills" / "dandi-compute-debug" / "scripts"
+_SCRIPTS_DIRECTORY = pathlib.Path(__file__).parents[2] / "skills" / "dandi-compute-debug" / "scripts"
 
 
 def _load_script(name: str, /) -> types.ModuleType:

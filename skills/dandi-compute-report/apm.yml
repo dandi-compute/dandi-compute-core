@@ -1,0 +1,9 @@
+name: dandi-compute-report
+version: "0.1.0"
+description: "Assess the failed dandi-compute jobs of a scope and keep the report in docs/assessments/"
+author: Allen Institute for Neural Dynamics, Cody C. Baker
+license: MIT
+type: skill
+dependencies:
+  apm:
+    - path: ../dandi-compute-debug

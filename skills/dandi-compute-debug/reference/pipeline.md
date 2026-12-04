@@ -1,6 +1,6 @@
 # aind-ephys-pipeline: what you need to read a dandi-compute failure
 
-The pipeline is [AllenNeuralDynamics/aind-ephys-pipeline](https://github.com/AllenNeuralDynamics/aind-ephys-pipeline): one Nextflow DSL2 file, `pipeline/main.nf`, that runs SpikeInterface-based steps. dandi-compute runs it on SLURM with `job_dispatch.input = "nwb"` and its own config from dandi-compute-core (`src/dandi_compute_code/aind_ephys_pipeline/configs/name-mit+engaging_revision-N.config`). That config sets fixed task times (e.g. 6 h for GPU sorters) and an `errorStrategy` that retries on exit 137 / OOM and, from revision 12, on a step lost at launch.
+The pipeline is [AllenNeuralDynamics/aind-ephys-pipeline](https://github.com/AllenNeuralDynamics/aind-ephys-pipeline): one Nextflow DSL2 file, `pipeline/main.nf`, that runs SpikeInterface-based steps. dandi-compute runs it on SLURM with `job_dispatch.input = "nwb"` and its own config from dandi-compute-core (`src/dandi_compute_code/aind_ephys_pipeline/configs/name-mit+engaging_revision-N.config`). That config sets fixed task times (e.g. 6 h for GPU sorters) and an `errorStrategy` that retries on exit 137 / OOM. From revision 12 it also retries a step lost at launch, and waits 10 min instead of Nextflow's default 270 s for a finished task's exit file.
 
 ## Steps
 
