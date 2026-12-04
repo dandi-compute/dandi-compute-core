@@ -53,7 +53,8 @@ intersphinx_mapping = {
 }
 
 templates_path = ["_templates"]
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", "internal/**"]
+# Assessment records are written for reading on GitHub, as issue comments with collapsed sections.
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "README.md", "internal/**", "assessments/**"]
 
 # -- Options for HTML output -------------------------------------------------
 
