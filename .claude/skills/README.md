@@ -30,12 +30,12 @@ Keep the two skill folders side by side, because `dandi-compute-report` finds th
 
 ## Workspace
 
-Working files go to a workspace folder. It holds `jobs/` (downloaded logs, which can be large), `reports/`, `repro/`, `drafts/`, and a `README.md` index. The scripts use `$DANDI_DEBUG_DIR` if it is set, else `./dandi-compute-debug` under the current directory. The default is `dandi-compute-debug/` at the root of this repository, which Git ignores. Only the finished record in `docs/assessments/` and new rows of `known-issues.md` are meant to be committed.
+Working files go to a workspace folder. It holds `jobs/` (downloaded logs, which can be large), `reports/`, `repro/`, `drafts/`, and a `README.md` index. The scripts use `$DANDI_DEBUG_DIR` if it is set, else `dandi-compute-debug/` at the root of this repository, which Git ignores. Only the finished record in `docs/assessments/`, its row in the index there and new rows of `known-issues.md` are meant to be committed.
 
 ## Requirements
 
 - **Triage and the combined report:** `fetch_job.py`, `issues.py` and `build_report.py` need only Python 3.9+ and internet access to `dandiarchive.s3.amazonaws.com`.
-- **Checking NWB files:** `check_nwb.py` also needs `numpy`, `h5py`, `remfile` and `spikeinterface`.
+- **Checking NWB files:** `check_nwb.py` also needs `numpy`, `scipy`, `h5py`, `remfile` and `spikeinterface` 0.105 or later, the version line of the 1.5.2 investigation (0.105.5).
 - **Reproducing failures:**
   - Docker, with the `ghcr.io/allenneuraldynamics/*` images (public);
   - `git`, to read step repos and spikeinterface at the pinned commits;
@@ -46,7 +46,7 @@ Working files go to a workspace folder. It holds `jobs/` (downloaded logs, which
 ## Self-check
 
 ```bash
-cd "$(mktemp -d)" && DANDI_DEBUG_DIR=$PWD/ws python3 -I <this repository>/.claude/skills/dandi-compute-debug/scripts/issues.py --version 1.5.2 --since 2026-11-27 --until 2026-11-27
+cd "$(mktemp -d)" && DANDI_DEBUG_DIR=$PWD/ws python3 -I <this repository>/.claude/skills/dandi-compute-debug/scripts/issues.py --version 1.5.2 --since 2026-11-30 --until 2026-11-30
 ```
 
-This should print a few failure groups and write `ws/jobs/issues.json`.
+This should print a few failure groups of jobs that failed that day and write `ws/jobs/issues.json`. The tests in `tests/skills/` cover the scripts offline.

@@ -4,6 +4,7 @@ usage: python -I fetch_job.py <job_id | dandi-compute page URL> ... [--all] [--o
 
 A page URL (e.g. ?view=dashboard&dandiset=001428&subject=aged-mice&session=after&status=failed)
 selects every main-queue job matching its dandiset/subject/session/status/job filters, and implies --all.
+It must set at least one of dandiset, subject, session or job.
 Looks each job up in the main queue (Dandiset 001697) and the archive (001873),
 downloads every file under the job's logs/ into <out>/<job_id>/logs/ (with --all, every
 file of the job into <out>/<job_id>/ at its path in the capsule; Zarr assets are only listed), writes
@@ -16,29 +17,30 @@ import csv
 import io
 import json
 import os
+import pathlib
 import re
 import sys
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
-# the workspace (jobs/, reports/, repro/, drafts/): $DANDI_DEBUG_DIR, else ./dandi-compute-debug
-WORKSPACE = Path(os.environ.get("DANDI_DEBUG_DIR", "dandi-compute-debug")).resolve()
+# the workspace (jobs/, reports/, repro/, drafts/): $DANDI_DEBUG_DIR, else dandi-compute-debug/ at the repository root
+REPOSITORY = pathlib.Path(__file__).resolve().parents[4]
+WORKSPACE = pathlib.Path(os.environ.get("DANDI_DEBUG_DIR", REPOSITORY / "dandi-compute-debug")).resolve()
 
 QUEUES = {"main": "001697", "archive": "001873"}
 S3 = "https://dandiarchive.s3.amazonaws.com"
 
 
-def get(url):
+def get(url, /):
     with urllib.request.urlopen(url, timeout=120) as r:
         return r.read()
 
 
-def blob_url(blob_id):
+def blob_url(blob_id, /):
     return f"{S3}/blobs/{blob_id[:3]}/{blob_id[3:6]}/{blob_id}"
 
 
-def load_queue(dandiset):
+def load_queue(dandiset, /):
     """Return (jobs rows, paths rows) of a queue Dandiset, via its draft assets.jsonld."""
     assets = json.loads(get(f"{S3}/dandisets/{dandiset}/draft/assets.jsonld"))
     urls = {}
@@ -53,7 +55,7 @@ def load_queue(dandiset):
     return tables["derivatives/jobs.tsv"], tables["derivatives/paths.tsv"]
 
 
-def first_error_block(log_text):
+def first_error_block(log_text, /):
     """The 'Error executing process' block up to 'Work dir:' (the task's stderr is inside)."""
     m = re.search(
         r"ERROR nextflow\.processor\.TaskProcessor - Error executing process.*?(?=\nWork dir:|\Z)", log_text, re.S
@@ -65,9 +67,11 @@ def first_error_block(log_text):
 
 
 PAGE_TO_TSV_STATUS = {"success": "successful", "queued": "pending"}
+# a page link must narrow the selection with one of these, since it implies --all
+PAGE_FILTERS = {"dandiset", "subject", "session", "job"}
 
 
-def matches_page_filter(row, query):
+def matches_page_filter(*, row, query):
     """Same fields the page filters on: subject/session come from sub-<x>/sub-<x>_ses-<y>_*.nwb."""
     path = row["within_dandiset_path"]
     subject = re.search(r"(?:^|/)sub-([^/_]+)", path)
@@ -90,16 +94,23 @@ def main():
     ap.add_argument("--out", default=str(WORKSPACE / "jobs"))
     args = ap.parse_args()
 
+    queries = {}
+    for arg in args.job_ids:
+        if arg.startswith("http"):
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(arg).query)
+            if not PAGE_FILTERS & query.keys():
+                sys.exit(f"{arg}: no dandiset, subject, session or job filter; pass a narrower link or job ids")
+            queries[arg] = query
+    args.all = args.all or bool(queries)
+
     queues = {name: load_queue(ds) for name, ds in QUEUES.items()}
     job_ids = []
     for arg in args.job_ids:
-        if not arg.startswith("http"):
+        if arg not in queries:
             job_ids.append(arg)
             continue
-        args.all = True
-        query = urllib.parse.parse_qs(urllib.parse.urlparse(arg).query)
         # the dashboard only shows the main queue; archived runs are fetched by explicit job id
-        hits = [r["job_id"] for r in queues["main"][0] if matches_page_filter(r, query)]
+        hits = [r["job_id"] for r in queues["main"][0] if matches_page_filter(row=r, query=queries[arg])]
         print(f"{arg}\n  -> {len(hits)} job(s): {' '.join(hits) or '-'}")
         job_ids += hits
     for job_id in dict.fromkeys(job_ids):
@@ -109,7 +120,7 @@ def main():
             continue
         queue, row = found[0]
         paths = [p for p in queues[queue][1] if p["job_id"] == job_id]
-        out = Path(args.out) / job_id
+        out = pathlib.Path(args.out) / job_id
         (out / "logs").mkdir(parents=True, exist_ok=True)
 
         row = dict(

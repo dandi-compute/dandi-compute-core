@@ -10,15 +10,15 @@ appends every report as a collapsed <details> section: "A./B." parts nested insi
 """
 
 import argparse
+import pathlib
 import re
-from pathlib import Path
 
 
-def collapse(text, number):
+def collapse(*, text, number):
     """One report -> a <details> block, its A./B. parts and Evidence sections nested <details>."""
     out, stack, fence = [], [], False  # stack: heading levels of the open <details>
 
-    def close(level):
+    def close(level, /):
         while stack and stack[-1] >= level:
             stack.pop()
             out.extend(["", "</details>", ""])
@@ -61,10 +61,10 @@ def main():
     ap.add_argument("reports", nargs="+")
     args = ap.parse_args()
 
-    intro = Path(args.intro).read_text().rstrip() + "\n"
+    intro = pathlib.Path(args.intro).read_text().rstrip() + "\n"
     blocks, contents = [], []
     for path in sorted(args.reports):
-        title, parts, block = collapse(Path(path).read_text(), Path(path).name[:3])
+        title, parts, block = collapse(text=pathlib.Path(path).read_text(), number=pathlib.Path(path).name[:3])
         blocks.append(block)
         contents += [f"  - {title}"] + [f"    - {p}" for p in parts]
 
@@ -79,9 +79,9 @@ def main():
     first = re.search(r"^## ", intro, re.M)
     intro = intro[: first.start()] + toc + intro[first.start() :] if first else intro + "\n" + toc
     body = "\n\n".join(blocks)
-    Path(args.out).write_text(
+    pathlib.Path(args.out).write_text(
         intro + "\n---\n\nThe detailed reports follow, one collapsed section per report. "
-        "Click a title to expand it.\n\n" + body + "\n"
+        "Click a title to expand it.\n\n" + body
     )
     assert body.count("<details>") == body.count("</details>")
     print(
