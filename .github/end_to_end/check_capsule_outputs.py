@@ -18,9 +18,10 @@ import beartype
 import click
 
 # The paths `submission_template.txt` moves out of the results directory after the run.
+# `visualization_output.json` and `visualization/` are left out, since a run without
+# FIGPACK_API_KEY publishes no visualization links and leaves neither.
 _CAPSULE_PATHS = (
     "nwb",
-    "visualization_output.json",
     "quality_control.json",
     "quality_control",
     "postprocessed",
@@ -36,6 +37,10 @@ def find_capsule_problems(*, results_directory: pathlib.Path, parameters: dict, 
         for relative_path in _CAPSULE_PATHS
         if not (results_directory / relative_path).exists()
     ]
+
+    quality_control_directory = results_directory / "quality_control"
+    if quality_control_directory.is_dir() and not any(path.is_dir() for path in quality_control_directory.iterdir()):
+        problems.append("Expected one subfolder per stream in 'quality_control', found none.")
 
     nwb_files = sorted((results_directory / "nwb").glob("*.nwb"))
     if len(nwb_files) != 1:

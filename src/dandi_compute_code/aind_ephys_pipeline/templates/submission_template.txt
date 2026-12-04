@@ -187,7 +187,10 @@ move_output nwb ../derivatives
 move_output postprocessed ../derivatives
 # The trees are kept whole, since recordings with several probes or shanks reuse file names
 # in their own subfolders. `quality_control.json` refers to its plots as
-# `quality_control/{recording}/{plot}`, so it sits beside that folder.
+# `quality_control/{recording}/{plot}`, so it sits beside that folder. Without FIGPACK_API_KEY
+# the run leaves no `visualization/` or `visualization_output.json`, so an earlier run's are
+# cleared rather than kept beside this run's quality control output.
+rm -rf ../derivatives/visualization
 move_output visualization ../derivatives
 move_output quality_control ../derivatives/visualization
 move_output quality_control.json ../derivatives/visualization
