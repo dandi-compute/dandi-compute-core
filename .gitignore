@@ -164,3 +164,6 @@ fabric.properties
 # Nextflow
 *.nextflow/
 uv.lock
+
+# Workspace of the dandi-compute-debug and dandi-compute-report skills
+/dandi-compute-debug/
