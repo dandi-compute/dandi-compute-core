@@ -1,5 +1,7 @@
+import json
 import os
 import pathlib
+import secrets
 import signal
 
 import click
@@ -12,6 +14,7 @@ from ..backup import (
     backup_dandi_zarr,
     backup_priority_blobs,
     cleanup_misplaced_dandi_blobs,
+    compose_check_email,
     report_blob_copies,
     report_pending_deletions,
     update_display,
@@ -268,3 +271,32 @@ def _pending_deletions(
     status = report_pending_deletions(overdue_days=overdue_days, list_directory=list_directory, cache_path=cache_path)
     if status:
         raise SystemExit(status)
+
+
+# dandicompute backup check-email
+@_backup_group.command(name="check-email")
+@click.option(
+    "--needs",
+    "needs_file",
+    type=click.File("r"),
+    default="-",
+    show_default=True,
+    help="The Check backup workflow's `needs` context, as JSON.",
+)
+@click.option(
+    "--output",
+    "output_path",
+    type=click.Path(dir_okay=False, path_type=pathlib.Path),
+    default=None,
+    help="Also append the subject and body to this GitHub Actions output file.",
+)
+def _check_email(needs_file, output_path: pathlib.Path | None = None) -> None:
+    """
+    Compose the email of the runner's Check backup workflow from what its checks found.
+    """
+    email = compose_check_email(json.load(needs_file))
+    click.echo(f"Subject: {email.subject}\n\n{email.body}", nl=False)
+    if output_path is not None:
+        delimiter = f"BODY_{secrets.token_hex(8)}"
+        with output_path.open(mode="a", encoding="utf-8") as stream:
+            stream.write(f"subject={email.subject}\nbody<<{delimiter}\n{email.body}{delimiter}\n")
