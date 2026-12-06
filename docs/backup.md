@@ -282,3 +282,16 @@ exits 1 when a copy in the window is unexplained. With `--repeats FILE` it also 
 the copy before it and its explanation, to that file, which the runner publishes to the `blob-copy-repeats`
 branch of [its global logs](https://github.com/dandi-compute/dandi-compute-global-logs/blob/blob-copy-repeats/blob-copy-repeats.tsv).
 The runner's Check backup workflow runs it every day and emails when it fails.
+
+## The Check backup email
+
+The runner's Check backup workflow emails when one of its checks fails. `dandicompute backup check-email`
+composes that email from the workflow's `needs` context, given as JSON on standard input or with `--needs`.
+Each check hands over what it found as tab-separated records. The subject is the verdict, and the body has a
+line per check, problems first, then the details of what failed or warned. With `--output` it also appends
+the subject and body to a GitHub Actions output file. What each line means is in the runner's README, under
+[Reading the Check backup email](https://github.com/dandi-compute/dandi-compute-runner#reading-the-check-backup-email).
+
+```bash
+dandicompute backup check-email --needs tests/dandi_compute_code/backup/check_email/2026-12-05.json
+```
