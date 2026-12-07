@@ -45,8 +45,11 @@ turns on `set -u` only after `module load` and `conda activate`, since the clust
 `mit_preemptable` allows. s5cmd downloads a blob into a temporary file and cannot resume it, so a task killed
 at its time limit throws away the blobs it was still downloading, and the next run downloads them again from
 zero; at 12 hours every task was killed at its limit, and a blob that never fitted in what was left of one
-was never mirrored. Since `backup.sh` submits nothing while a job of the same name is pending or running, an
-array now runs for up to two days, and the next is submitted at the first 22:00 after it ends. A task that
+was never mirrored. The array runs at most 4 of its 16 tasks at once (`--array 0-15%4`), since all 16
+downloading together saturated the shared bandwidth. The others wait and start as earlier ones finish, in
+ascending order, so tasks 10-15 (partition 002) start last. Since `backup.sh` submits nothing while any task
+of a job with the same name is pending or running, one array can now span four rounds of up to two days
+each, and the next is submitted at the first 22:00 after the whole array ends. A task that
 is preempted is requeued and starts again from its first prefix, also losing the downloads it had in flight,
 which is now the main reason a large blob is downloaded more than once. A task waits up to 15 minutes for
 its head's lock, which a task SLURM has just killed may still hold, and fails if it does not get it.

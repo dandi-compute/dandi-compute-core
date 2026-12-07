@@ -2,7 +2,7 @@
 #SBATCH --job-name=DANDI-Backup-Blobs
 #SBATCH --partition mit_preemptable
 #SBATCH --requeue
-#SBATCH --array 0-15
+#SBATCH --array 0-15%4
 #SBATCH --mem=1GB
 #SBATCH --cpus-per-task 1
 #SBATCH --time=48:00:00
@@ -25,10 +25,21 @@
 #   task of every array was killed at its limit, and a blob too large to finish in what was left of
 #   12 hours was never mirrored (on 2026-11-21 the partial-download cleanup removed about 148 TB of
 #   such files from partition 001). dandi-compute-runner submits this array every day at 22:00, but
-#   not while a job of the same name is pending or running, so an array now runs for up to 48 hours
-#   and the next is submitted at the first 22:00 after it ends.
+#   not while any task of a job with the same name is pending or running, so each task now runs for up
+#   to 48 hours and the next array is submitted at the first 22:00 after the whole array ends (see the
+#   throttle below).
 #   Preemption still kills a task's downloads in flight: the requeued task starts again from its
 #   first prefix, and what it was downloading is downloaded again from zero.
+#
+# NOTE on the throttle (`%4` on `--array`):
+#   At most 4 of the 16 tasks run at once. The others stay pending and start as earlier ones finish.
+#   All 16 downloading together saturated the shared bandwidth. dandi-compute-runner still submits no
+#   array while any task of a job with the same name is pending or running, so one array now spans
+#   up to four rounds of tasks, each of up to 48 hours, before the next is submitted. Tasks that find
+#   little to copy finish early and free their slot.
+#   SLURM starts array tasks in ascending index order, so tasks 10-15 (storage partition 002) start
+#   last, in the third and fourth rounds. That only delays them within an array. Every task still runs
+#   once per array, and the runner waits for all of them, so the order is left as is.
 #
 #   The per-task `--output`/`--error` logs (one file per array task) make any future failure visible.
 #   The log directory must exist before submission; create it once with:
@@ -54,8 +65,8 @@ lock_file="/orcd/data/dandi/001/backup/flocks/backup_blobs_batch_${task_id}.lock
 #
 # We wait up to lock_wait_seconds for it first. The runner submits no array while one is pending or
 # running, but a task that SLURM has just killed (at its time limit or on preemption) can hold its
-# lock for a little while as it completes, which the runner does not count as running. A 48-hour
-# array started at 22:00 reaches its limit just as the 22:00 submission two days later is due, and a
+# lock for a little while as it completes, which the runner does not count as running. The last task
+# of an array can reach its 48-hour limit just as a 22:00 submission is due, and a
 # requeued task can start while its killed predecessor is still completing.
 lock_wait_seconds=900
 exec {lock_fd}>"${lock_file}"
