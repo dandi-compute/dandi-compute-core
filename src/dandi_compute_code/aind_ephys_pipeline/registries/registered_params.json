@@ -84,19 +84,34 @@
     "md5": "e4f6753052553c0c21838ba1e02f5f67",
     "description": "Same as `name-default_version-1+5+2.json`, but selects DARTsort as the spike sorter. DARTsort runs on a GPU, in a container image of its own."
   },
+  "default-v1.5.3": {
+    "path": "name-default_version-1+5+3.json",
+    "md5": "b709ffbae898a2b865b3f797c4e11b7a",
+    "description": "The upstream v1.5.3 defaults with the same DANDI overrides as `name-default_version-1+5+2.json`. Release 1.5.3 replaced `job_dispatch.skip_timestamps_check` with `timestamps_strategy`, whose default `reset` resets faulty timestamps instead of failing. The 1.5.2 files still pass its schema, since the old flag is still accepted."
+  },
+  "lupin-v1.5.3": {
+    "path": "name-lupin_version-1+5+3.json",
+    "md5": "82a995955fbfe2455a6fb5b5c290e8d7",
+    "description": "Same as `name-default_version-1+5+3.json`, but selects Lupin as the spike sorter. Lupin runs on CPUs in the pipeline's base image, so it needs no GPU node."
+  },
+  "dartsort-v1.5.3": {
+    "path": "name-dartsort_version-1+5+3.json",
+    "md5": "3f9eeaa912958e6288d2df043913deb9",
+    "description": "Same as `name-default_version-1+5+3.json`, but selects DARTsort as the spike sorter. DARTsort runs on a GPU, in a container image of its own."
+  },
   "default": {
-    "path": "name-default_version-1+5+2.json",
-    "md5": "81b6cedd462c6774697c23ec13780e41",
+    "path": "name-default_version-1+5+3.json",
+    "md5": "b709ffbae898a2b865b3f797c4e11b7a",
     "description": "The current recommended default parameter set."
   },
   "lupin": {
-    "path": "name-lupin_version-1+5+2.json",
-    "md5": "a018ac1f44ffceaae57f98b77ff40a87",
+    "path": "name-lupin_version-1+5+3.json",
+    "md5": "82a995955fbfe2455a6fb5b5c290e8d7",
     "description": "The current recommended parameter set for the Lupin spike sorter."
   },
   "dartsort": {
-    "path": "name-dartsort_version-1+5+2.json",
-    "md5": "e4f6753052553c0c21838ba1e02f5f67",
+    "path": "name-dartsort_version-1+5+3.json",
+    "md5": "3f9eeaa912958e6288d2df043913deb9",
     "description": "The current recommended parameter set for the DARTsort spike sorter."
   }
 }
