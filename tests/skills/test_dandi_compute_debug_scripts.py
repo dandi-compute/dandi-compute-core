@@ -357,7 +357,9 @@ def test_main_separates_one_report_from_the_next(monkeypatch: pytest.MonkeyPatch
 
     record = record_file_path.read_text()
     assert "</details>\n\n---\n\n### Cause 2\n" in record
-    assert record.count("\n---\n") == 1
+    assert "</details>\n\n---\n\n#### Cause 2A\n" in record
+    assert "</details>\n\n---\n\n#### Cause 2B\n" in record
+    assert record.count("\n---\n") == 3
 
 
 @pytest.mark.ai_generated

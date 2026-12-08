@@ -11,7 +11,7 @@ then a "## Reports" section with one "### Cause <n>" heading per report and one 
 "## A./B." part. GitHub anchors those headings as #cause-4 and #cause-4a, so later records link a cause as
 2026-11-30.md#cause-4a. The headings stay visible. Everything from one heading to the next is collapsed under the
 report's or the part's title, and Evidence and Reproduce are collapsed again inside it. A "---" rule separates
-one report from the next. The parts of one report are not separated, so they read as one group.
+each cause from the next, the parts of a report included.
 GitHub issue comments have no working in-page anchors, so the Contents list has no links.
 """
 
@@ -51,6 +51,8 @@ def collapse(*, text, number):
             if part:
                 parts.append(f"Cause {cause}{part.group(1)}: {part.group(2)}")
                 out += [
+                    "---",
+                    "",
                     f"#### Cause {cause}{part.group(1)}",
                     "",
                     f"<details><summary><b>{part.group(2)}</b></summary>",

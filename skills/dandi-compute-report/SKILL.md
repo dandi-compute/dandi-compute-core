@@ -84,7 +84,7 @@ python3 -I DEBUG_DIR/scripts/build_report.py --intro WS/v1.5.2-intro.md \
   --out REPO/docs/assessments/2026-12-07.md WS/reports/00{1,2,3,4,5}-*.md
 ```
 
-Pass only the reports of new causes, or none when every cause was seen before. It adds a plain-text Contents list and a `## Reports` section. There each report is headed `### Cause <n>` and each `## A.`/`## B.` part `#### Cause <n><part>`, as the Summary numbers them. GitHub anchors those headings as `#cause-4` and `#cause-4a`, which later records link to. The headings stay visible. Everything from one heading to the next is collapsed under the report's or the part's title, with Evidence and Reproduce collapsed again inside it. A `---` rule separates one report from the next.
+Pass only the reports of new causes, or none when every cause was seen before. It adds a plain-text Contents list and a `## Reports` section. There each report is headed `### Cause <n>` and each `## A.`/`## B.` part `#### Cause <n><part>`, as the Summary numbers them. GitHub anchors those headings as `#cause-4` and `#cause-4a`, which later records link to. The headings stay visible. Everything from one heading to the next is collapsed under the report's or the part's title, with Evidence and Reproduce collapsed again inside it. A `---` rule separates each cause from the next, the parts of a report included.
 
 To change a report, edit `reports/NNN-*.md` and rebuild. Never edit the combined file by hand, or the next rebuild loses the edit. Rebuilding this run's record is fine, but never write over a record from an earlier assessment.
 
