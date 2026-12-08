@@ -262,24 +262,38 @@ Text.
 
 
 @pytest.mark.ai_generated
-def test_collapse_nests_parts_and_evidence() -> None:
+def test_collapse_heads_each_cause_and_collapses_evidence_and_reproduce() -> None:
     title, parts, block = build_report.collapse(text=_REPORT, number="003")
 
-    assert title == "003. ZeroDivisionError (spikesort_lupin)"
-    assert parts == ["A. First cause", "B. Second cause"]
-    assert block.count("<details>") == 4
-    assert block.count("</details>") == 4
-    assert "#### Reproduce" in block
+    assert title == "Cause 3: ZeroDivisionError (spikesort_lupin)"
+    assert parts == ["Cause 3A: First cause", "Cause 3B: Second cause"]
+    assert "### Cause 3\n\n**ZeroDivisionError (spikesort_lupin)**" in block
+    assert "#### Cause 3A\n\n**First cause**" in block
+    assert "#### Cause 3B\n\n**Second cause**" in block
+    assert "<details><summary><b>Evidence</b></summary>" in block
+    assert "<details><summary><b>Reproduce</b></summary>" in block
+    assert block.count("<details>") == 2
+    assert block.count("</details>") == 2
     assert "# a shell comment, not a heading" in block
 
 
 @pytest.mark.ai_generated
-def test_main_writes_a_record_with_one_final_newline(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    ("report_text", "expected_ending"),
+    [
+        (_REPORT, "Text.\n"),
+        ("# ZeroDivisionError (spikesort_lupin)\n\n## Evidence\n\n- a log line\n", "</details>\n"),
+    ],
+    ids=["ends with text", "ends with a collapsed section"],
+)
+def test_main_writes_a_record_with_one_final_newline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, report_text: str, expected_ending: str
+) -> None:
     """The record passes the end-of-file-fixer hook as written."""
     intro_file_path = tmp_path / "intro.md"
     intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nOne cause.\n")
     report_file_path = tmp_path / "001-zero-division.md"
-    report_file_path.write_text(_REPORT)
+    report_file_path.write_text(report_text)
     record_file_path = tmp_path / "record.md"
     monkeypatch.setattr(
         sys,
@@ -290,13 +304,13 @@ def test_main_writes_a_record_with_one_final_newline(monkeypatch: pytest.MonkeyP
     build_report.main()
 
     record = record_file_path.read_text()
-    assert record.endswith("</details>\n")
+    assert record.endswith(expected_ending)
     assert not record.endswith("\n\n")
 
 
 @pytest.mark.ai_generated
-def test_main_opens_each_report_with_its_cause_anchors(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """Later records link a cause as `<record>.md#cause-3b`, so every Summary row needs its anchor."""
+def test_main_puts_the_reports_under_their_own_section(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """GitHub anchors a "### Cause 3B" heading as #cause-3b, which later records link to."""
     intro_file_path = tmp_path / "intro.md"
     intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nOne cause.\n")
     report_file_path = tmp_path / "003-zero-division.md"
@@ -311,8 +325,9 @@ def test_main_opens_each_report_with_its_cause_anchors(monkeypatch: pytest.Monke
     build_report.main()
 
     record = record_file_path.read_text()
-    anchors = '<a name="cause-3"></a><a name="cause-3a"></a><a name="cause-3b"></a>'
-    assert f"{anchors}\n\n<details><summary><b>003. ZeroDivisionError" in record
+    assert "- Reports, one section per new cause:\n  - Cause 3: ZeroDivisionError (spikesort_lupin)\n" in record
+    assert "\n## Reports\n" in record
+    assert record.index("## Reports") < record.index("### Cause 3\n") < record.index("#### Cause 3B\n")
 
 
 @pytest.mark.ai_generated
@@ -332,7 +347,7 @@ def test_main_builds_a_record_without_reports(monkeypatch: pytest.MonkeyPatch, t
 
     record = record_file_path.read_text()
     assert "## Contents\n\n- Summary\n- Seen before\n\n## Summary" in record
-    assert "<details>" not in record
+    assert "## Reports" not in record
     assert record.endswith("job-26120184e82a\n")
 
 
@@ -347,22 +362,27 @@ _EARLIER_RECORD = """\
 
 - [ ] Archive job-261130bbbbbb (2).
 
-<a name="cause-2"></a>
+## Reports
 
-<details><summary><b>002. Join mismatch</b></summary>
+### Cause 2
+
+**Join mismatch**
 
 | job-261130bbbbbb | 000552 |
 
-</details>
+### Cause 4
 
-<a name="cause-4"></a><a name="cause-4a"></a><a name="cause-4b"></a>
-
-<details><summary><b>004. Tasks lost</b></summary>
+**Tasks lost**
 
 | job-261130cccccc | 001697 |
+
+#### Cause 4A
+
+**Work directory missing**
+
 | job-261130cccccc-2 | 001873 |
 
-</details>
+### Cause 5 is not a cause heading, and job-261130eeeeee stays under cause 4A
 """
 
 
@@ -377,5 +397,6 @@ def test_listed_before_names_the_cause_of_each_job(tmp_path: pathlib.Path) -> No
         "job-261130aaaaaa": ["2026-11-23.md#cause-1"],
         "job-261130bbbbbb": ["2026-11-30.md", "2026-11-30.md#cause-2"],
         "job-261130cccccc": ["2026-11-30.md#cause-4"],
-        "job-261130cccccc-2": ["2026-11-30.md#cause-4"],
+        "job-261130cccccc-2": ["2026-11-30.md#cause-4a"],
+        "job-261130eeeeee": ["2026-11-30.md#cause-4a"],
     }

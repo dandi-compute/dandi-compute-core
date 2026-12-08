@@ -1,6 +1,6 @@
 ---
 name: dandi-compute-report
-description: Investigate the dandi-compute "Common Issues" for the aind-ephys-pipeline end to end and write one combined markdown report of the causes no earlier record has (summary, a one-line link per cause seen before, actions by owner, confidence, one collapsed section per new cause) ready to post as a GitHub issue comment. Takes an optional pipeline version and an optional date interval (the days the jobs failed) to filter failed runs. Use when the user asks to "plan investigations for failed jobs", "look at the common issues for version X", "report on dandi-compute failures since <date>", or to turn the per-issue reports into one report. For debugging a single job or issue group, use the dandi-compute-debug skill instead.
+description: Investigate the dandi-compute "Common Issues" for the aind-ephys-pipeline end to end and write one combined markdown report of the causes no earlier record has (summary, a one-line link per cause seen before, actions by owner, confidence, one section per new cause) ready to post as a GitHub issue comment. Takes an optional pipeline version and an optional date interval (the days the jobs failed) to filter failed runs. Use when the user asks to "plan investigations for failed jobs", "look at the common issues for version X", "report on dandi-compute failures since <date>", or to turn the per-issue reports into one report. For debugging a single job or issue group, use the dandi-compute-debug skill instead.
 ---
 
 # dandi-compute common-issues report
@@ -84,7 +84,7 @@ python3 -I DEBUG_DIR/scripts/build_report.py --intro WS/v1.5.2-intro.md \
   --out REPO/docs/assessments/2026-12-07.md WS/reports/00{1,2,3,4,5}-*.md
 ```
 
-Pass only the reports of new causes, or none when every cause was seen before. It adds a plain-text Contents list and appends each report as a collapsed `<details>` section, with `## A.`/`## B.` parts and every Evidence section collapsed inside it. Each report opens with one anchor per Summary row, such as `cause-4`, `cause-4a` and `cause-4b`, which later records link to.
+Pass only the reports of new causes, or none when every cause was seen before. It adds a plain-text Contents list and a `## Reports` section. There each report is headed `### Cause <n>` and each `## A.`/`## B.` part `#### Cause <n><part>`, as the Summary numbers them. GitHub anchors those headings as `#cause-4` and `#cause-4a`, which later records link to. A report stays open under its heading. Only its Evidence and Reproduce sections are collapsed.
 
 To change a report, edit `reports/NNN-*.md` and rebuild. Never edit the combined file by hand, or the next rebuild loses the edit. Rebuilding this run's record is fine, but never write over a record from an earlier assessment.
 

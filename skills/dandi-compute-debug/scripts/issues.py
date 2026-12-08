@@ -41,7 +41,8 @@ SYNTHETIC = re.compile(r"^(?:Killed|Time limit exceeded|Exit status \d+) \(")
 MAX_LEN = 400
 # some job ids carry a numeric suffix, as in job-26070516c9af-2
 JOB_ID = re.compile(r"\bjob-[0-9a-f]{12}(?:-\d+)?\b")
-CAUSE_ANCHOR = re.compile(r'<a name="(cause-[0-9a-z]+)"></a>')
+# a record heads each cause "### Cause 4" or "#### Cause 4A", which GitHub anchors as #cause-4 and #cause-4a
+CAUSE_HEADING = re.compile(r"^#{2,6} Cause (\d+[A-Z]?)\s*$")
 CAUSE_LINK = re.compile(r"\]\((\d{4}-\d{2}-\d{2}(?:-\d+)?\.md#cause-[0-9a-z]+)\)")
 
 
@@ -125,9 +126,9 @@ def listed_before(directory, /):
             continue
         section = None
         for line in path.read_text().splitlines():
-            anchors = CAUSE_ANCHOR.findall(line)
-            if anchors:
-                section = anchors[0]
+            heading = CAUSE_HEADING.match(line)
+            if heading:
+                section = f"cause-{heading.group(1).lower()}"
             # a "Seen before" line names its jobs beside a link to the record that holds their cause
             link = CAUSE_LINK.search(line)
             where = link.group(1) if link else f"{path.name}#{section}" if section else path.name

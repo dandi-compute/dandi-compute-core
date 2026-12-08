@@ -19,7 +19,7 @@ dandi-compute-debug/
   scripts/fetch_job.py      # job id or dashboard URL -> jobs/<id>/ (job.json, logs/, optionally every file)
   scripts/issues.py         # rebuild the Common Issues groups; --version, --since, --until, --archive, --records
   scripts/check_nwb.py      # dtype / non-finite / LFP-chain check of an NWB ElectricalSeries, local or streamed
-  scripts/build_report.py   # per-issue reports -> one combined report with collapsed sections
+  scripts/build_report.py   # per-issue reports -> one record, a "### Cause <n>" section per report
   reference/pipeline.md     # what the pipeline does, provenance, containers, how to run it, where fixes go
   reference/report-template.md
 dandi-compute-report/
