@@ -292,3 +292,90 @@ def test_main_writes_a_record_with_one_final_newline(monkeypatch: pytest.MonkeyP
     record = record_file_path.read_text()
     assert record.endswith("</details>\n")
     assert not record.endswith("\n\n")
+
+
+@pytest.mark.ai_generated
+def test_main_opens_each_report_with_its_cause_anchors(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """Later records link a cause as `<record>.md#cause-3b`, so every Summary row needs its anchor."""
+    intro_file_path = tmp_path / "intro.md"
+    intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nOne cause.\n")
+    report_file_path = tmp_path / "003-zero-division.md"
+    report_file_path.write_text(_REPORT)
+    record_file_path = tmp_path / "record.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["build_report.py", "--intro", str(intro_file_path), "--out", str(record_file_path), str(report_file_path)],
+    )
+
+    build_report.main()
+
+    record = record_file_path.read_text()
+    anchors = '<a name="cause-3"></a><a name="cause-3a"></a><a name="cause-3b"></a>'
+    assert f"{anchors}\n\n<details><summary><b>003. ZeroDivisionError" in record
+
+
+@pytest.mark.ai_generated
+def test_main_builds_a_record_without_reports(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """When every cause was seen before, the record is the intro with its Contents and nothing after it."""
+    intro_file_path = tmp_path / "intro.md"
+    intro_file_path.write_text(
+        "# Report: v1.5.2 common issues investigation\n\n## Summary\n\nNo new cause.\n\n## Seen before\n\n"
+        "- [2026-11-30 cause 2](2026-11-30.md#cause-2): Join mismatch (Nextflow head), 1 job: job-26120184e82a\n"
+    )
+    record_file_path = tmp_path / "record.md"
+    monkeypatch.setattr(
+        sys, "argv", ["build_report.py", "--intro", str(intro_file_path), "--out", str(record_file_path)]
+    )
+
+    build_report.main()
+
+    record = record_file_path.read_text()
+    assert "## Contents\n\n- Summary\n- Seen before\n\n## Summary" in record
+    assert "<details>" not in record
+    assert record.endswith("job-26120184e82a\n")
+
+
+_EARLIER_RECORD = """\
+# Report: v1.5.2 common issues investigation
+
+## Seen before
+
+- [2026-11-23 cause 1](2026-11-23.md#cause-1): Resampling produced nonfinite values, 1 job: job-261130aaaaaa
+
+## Actions by owner
+
+- [ ] Archive job-261130bbbbbb (2).
+
+<a name="cause-2"></a>
+
+<details><summary><b>002. Join mismatch</b></summary>
+
+| job-261130bbbbbb | 000552 |
+
+</details>
+
+<a name="cause-4"></a><a name="cause-4a"></a><a name="cause-4b"></a>
+
+<details><summary><b>004. Tasks lost</b></summary>
+
+| job-261130cccccc | 001697 |
+| job-261130cccccc-2 | 001873 |
+
+</details>
+"""
+
+
+@pytest.mark.ai_generated
+def test_listed_before_names_the_cause_of_each_job(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "2026-11-30.md").write_text(_EARLIER_RECORD)
+    (tmp_path / "README.md").write_text("| job-261130dddddd | an id in the index is not a listing |\n")
+
+    listed = issues.listed_before(tmp_path)
+
+    assert listed == {
+        "job-261130aaaaaa": ["2026-11-23.md#cause-1"],
+        "job-261130bbbbbb": ["2026-11-30.md", "2026-11-30.md#cause-2"],
+        "job-261130cccccc": ["2026-11-30.md#cause-4"],
+        "job-261130cccccc-2": ["2026-11-30.md#cause-4"],
+    }

@@ -3,10 +3,14 @@
 usage: python3 -I build_report.py --intro v1.5.2-intro.md --out 2026-12-07-v1.5.2-common-issues.md \
            reports/001-*.md reports/002-*.md ...
 
-intro.md holds the title, the scope paragraph and the cross-report sections (Summary, Actions by owner,
-Confidence). The script adds a plain-text Contents list before the intro's first "## " heading, then
-appends every report as a collapsed <details> section: "A./B." parts nested inside it, and every
+Pass the reports of new causes only, or none when every cause was seen before.
+
+intro.md holds the title, the scope paragraph and the cross-report sections (Summary, Seen before,
+Actions by owner, Confidence). The script adds a plain-text Contents list before the intro's first "## " heading,
+then appends every report as a collapsed <details> section: "A./B." parts nested inside it, and every
 "Evidence" section collapsed too. GitHub issue comments have no working in-page anchors, so there are no links.
+Each report opens with one anchor per Summary row (cause-4, cause-4a, cause-4b), outside its <details>, so later
+records can link to it, as in 2026-11-30.md#cause-4a, from the repository's rendered file.
 """
 
 import argparse
@@ -54,35 +58,44 @@ def collapse(*, text, number):
     return title, parts, "\n".join(out)
 
 
+def anchors(*, number, parts):
+    """The anchors a report opens with: its number, then one per part, as the Summary numbers them."""
+    cause = str(int(number))
+    names = [cause] + [cause + part[0].lower() for part in parts]
+    line = "".join(f'<a name="cause-{name}"></a>' for name in names)
+    return line
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--intro", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("reports", nargs="+")
+    ap.add_argument("reports", nargs="*")
     args = ap.parse_args()
 
     intro = pathlib.Path(args.intro).read_text().rstrip() + "\n"
     blocks, contents = [], []
     for path in sorted(args.reports):
-        title, parts, block = collapse(text=pathlib.Path(path).read_text(), number=pathlib.Path(path).name[:3])
-        blocks.append(block)
+        number = pathlib.Path(path).name[:3]
+        title, parts, block = collapse(text=pathlib.Path(path).read_text(), number=number)
+        blocks.append(anchors(number=number, parts=parts) + "\n\n" + block)
         contents += [f"  - {title}"] + [f"    - {p}" for p in parts]
 
     sections = re.findall(r"^## (.+)$", intro, re.M)
-    toc = (
-        "## Contents\n\n"
-        + "".join(f"- {s}\n" for s in sections)
-        + "- Detailed reports, below (click a title to expand):\n"
-        + "\n".join(contents)
-        + "\n\n"
-    )
+    toc = "## Contents\n\n" + "".join(f"- {s}\n" for s in sections)
+    if contents:
+        toc += "- Detailed reports, below (click a title to expand):\n" + "\n".join(contents) + "\n"
+    toc += "\n"
     first = re.search(r"^## ", intro, re.M)
     intro = intro[: first.start()] + toc + intro[first.start() :] if first else intro + "\n" + toc
     body = "\n\n".join(blocks)
-    pathlib.Path(args.out).write_text(
-        intro + "\n---\n\nThe detailed reports follow, one collapsed section per report. "
-        "Click a title to expand it.\n\n" + body
-    )
+    record = intro.rstrip() + "\n"
+    if blocks:
+        record = (
+            intro + "\n---\n\nThe detailed reports follow, one collapsed section per report. "
+            "Click a title to expand it.\n\n" + body
+        )
+    pathlib.Path(args.out).write_text(record)
     assert body.count("<details>") == body.count("</details>")
     print(
         f"{args.out}: {len(blocks)} reports, {len(body):,} chars of reports, {len(intro) + len(body):,} total "

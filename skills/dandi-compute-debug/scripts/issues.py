@@ -1,8 +1,11 @@
 """Recompute the dandi-compute "Common Issues" groups: failed jobs grouped by normalized final error.
 
-usage: python -I issues.py [--version 1.5.2 ...] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--archive] [--json OUT]
+usage: python -I issues.py [--version 1.5.2 ...] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--archive]
+                           [--records DIR] [--json OUT]
 
 --since and --until select jobs by the day they failed (job_completion_time), inclusive.
+--records names the folder of earlier records (docs/assessments/). Each group then lists the jobs a record
+already names, with the cause anchor (2026-11-30.md#cause-2) where the record shows it.
 
 Port of extractLogFailure / normalizeIssueSignature / groupIssues from
 dandi-compute-page src/app.js. Main queue only by default (the test dandiset and other pipelines are skipped);
@@ -36,6 +39,10 @@ GENERIC = re.compile(r"\b(error|fatal|failed|exception|killed|denied|not found|n
 EXIT_LABELS = {137: "Killed (exit status 137 — likely out of memory)", 140: "Time limit exceeded (exit status 140)"}
 SYNTHETIC = re.compile(r"^(?:Killed|Time limit exceeded|Exit status \d+) \(")
 MAX_LEN = 400
+# some job ids carry a numeric suffix, as in job-26070516c9af-2
+JOB_ID = re.compile(r"\bjob-[0-9a-f]{12}(?:-\d+)?\b")
+CAUSE_ANCHOR = re.compile(r'<a name="(cause-[0-9a-z]+)"></a>')
+CAUSE_LINK = re.compile(r"\]\((\d{4}-\d{2}-\d{2}(?:-\d+)?\.md#cause-[0-9a-z]+)\)")
 
 
 def clean(line, /):
@@ -110,6 +117,25 @@ def signature(msg, /):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def listed_before(directory, /):
+    """Job id -> where the records in this folder already name it: "<record>#cause-<n>", else "<record>"."""
+    listed = {}
+    for path in sorted(pathlib.Path(directory).glob("*.md")):
+        if path.name == "README.md":
+            continue
+        section = None
+        for line in path.read_text().splitlines():
+            anchors = CAUSE_ANCHOR.findall(line)
+            if anchors:
+                section = anchors[0]
+            # a "Seen before" line names its jobs beside a link to the record that holds their cause
+            link = CAUSE_LINK.search(line)
+            where = link.group(1) if link else f"{path.name}#{section}" if section else path.name
+            for job_id in JOB_ID.findall(line):
+                listed.setdefault(job_id, set()).add(where)
+    return {job_id: sorted(places) for job_id, places in listed.items()}
+
+
 def scan(job, /):
     names = [p.rsplit("/", 1)[1] for p in job["logs"]]
     name = (
@@ -135,8 +161,10 @@ def main():
     ap.add_argument("--version", nargs="+", help="only jobs run with these pipeline versions (leading 'v' optional)")
     ap.add_argument("--since", help="only jobs that failed on or after this date (YYYY-MM-DD)")
     ap.add_argument("--until", help="only jobs that failed on or before this date (YYYY-MM-DD)")
+    ap.add_argument("--records", help="folder of earlier records, to flag the jobs they already name")
     ap.add_argument("--json", default=str(WORKSPACE / "jobs" / "issues.json"))
     args = ap.parse_args()
+    listed = listed_before(args.records) if args.records else {}
 
     versions = {v.lstrip("v") for v in args.version or []}
     jobs = []
@@ -186,6 +214,7 @@ def main():
     groups = {}
     for j in scanned:
         j.pop("logs"), j.pop("prefix")
+        j["listed_before"] = listed.get(j["job_id"], [])
         groups.setdefault(j["signature"], []).append(j)
     ordered = sorted(groups.items(), key=lambda kv: (kv[0] is None, -len(kv[1]), str(kv[0])))
     out = []
@@ -210,6 +239,12 @@ def main():
             f"dandisets {dict(g['dandisets'])} {g['first']} -> {g['last']}"
         )
         print("   jobs: " + " ".join(j["job_id"] for j in js))
+        named = {}
+        for j in js:
+            for place in j["listed_before"]:
+                named.setdefault(place, []).append(j["job_id"])
+        for place, job_ids in sorted(named.items()):
+            print(f"   already in {place}: " + " ".join(job_ids))
     pathlib.Path(args.json).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(args.json).write_text(json.dumps(out, indent=2, default=str))
     print(f"\n{len(scanned)} failed jobs, {len(out)} groups -> {args.json}")

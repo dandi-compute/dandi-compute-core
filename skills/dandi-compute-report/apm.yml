@@ -1,5 +1,5 @@
 name: dandi-compute-report
-version: "0.1.0"
+version: "0.2.0"
 description: "Assess the failed dandi-compute jobs of a scope and keep the report in docs/assessments/"
 author: Alessio Buccino, Cody C. Baker
 license: MIT

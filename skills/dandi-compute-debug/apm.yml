@@ -1,5 +1,5 @@
 name: dandi-compute-debug
-version: "0.1.0"
+version: "0.2.0"
 description: "Find why a failed dandi-compute job of the AIND ephys pipeline failed, and give a verdict"
 author: Alessio Buccino, Cody C. Baker
 license: MIT
