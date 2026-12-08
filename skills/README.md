@@ -3,7 +3,7 @@
 Two agent skills for investigating [aind-ephys-pipeline](https://github.com/AllenNeuralDynamics/aind-ephys-pipeline) failures on DANDI, as reported by [dandi-compute](https://dandi-compute.github.io/dandi-compute-page/?view=issues).
 
 - **dandi-compute-debug** handles one job or issue group. It fetches the logs and metadata from the public DANDI bucket (no browser, no credentials), streams the source NWB, finds the error, reproduces it, and writes a report with a verdict. The verdict is DATA, PIPELINE or INFRA.
-- **dandi-compute-report** covers the whole Common Issues page, optionally filtered by pipeline version and an interval of failure days. It triages the failed jobs, plans parallel investigations with subagents, and builds one combined report. The report is kept as a record in [`docs/assessments/`](../docs/assessments/README.md) and is ready to post as a GitHub issue comment. Later runs read those records to recognize the causes already found.
+- **dandi-compute-report** covers the whole Common Issues page, optionally filtered by pipeline version and an interval of failure days. It triages the failed jobs, plans parallel investigations with subagents, and builds one combined report of the causes no earlier record has. The report is kept as a record in [`docs/assessments/`](../docs/assessments/README.md) and is ready to post as a GitHub issue comment. Later runs read those records to recognize the causes already found, and give each one that comes back a single line with a link to it.
 
 Example prompts:
 
@@ -17,9 +17,9 @@ dandi-compute-debug/
   SKILL.md
   apm.yml                   # the skill's APM package manifest and version
   scripts/fetch_job.py      # job id or dashboard URL -> jobs/<id>/ (job.json, logs/, optionally every file)
-  scripts/issues.py         # rebuild the Common Issues groups; --version, --since, --until, --archive
+  scripts/issues.py         # rebuild the Common Issues groups; --version, --since, --until, --archive, --records
   scripts/check_nwb.py      # dtype / non-finite / LFP-chain check of an NWB ElectricalSeries, local or streamed
-  scripts/build_report.py   # per-issue reports -> one combined report with collapsed sections
+  scripts/build_report.py   # per-issue reports -> one record, a "### Cause <n>" section per report
   reference/pipeline.md     # what the pipeline does, provenance, containers, how to run it, where fixes go
   reference/report-template.md
 dandi-compute-report/
