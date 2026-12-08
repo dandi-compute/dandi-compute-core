@@ -19,9 +19,11 @@ Its title is `# Report: <scope> common issues investigation`. The scope is `v<ve
 
 A record holds only what no earlier record has. A cause found before gets one line under `## Seen before`, with a relative link to it in the record that reported it, such as `[2026-11-30 cause 2](2026-11-30.md#cause-2)`, and the ids of its jobs. Nothing else of that cause is repeated.
 
+A fact that contradicts an earlier record is a correction. The new record gives it one line under **Corrections to the <date> record** in its Confidence section, with the link to the cause and what is true instead. An earlier record is never edited to fix it.
+
 The links land on headings. `build_report.py` heads every report of a record `### Cause <n>`, and each of its parts `#### Cause <n><part>`, as in `#### Cause 4A`. GitHub anchors those headings as `#cause-4` and `#cause-4a`. The headings stay visible. Everything from one heading to the next is collapsed under the report's or the part's title. A `---` rule separates each cause from the next, the parts of a report included. On 2026-12-08 the 2026-11-30 record was rebuilt into this layout from its own reports. Its text did not change.
 
-A pull request that adds a record has, as its whole description, a link to the record as rendered on its branch.
+A pull request that adds a record has a short description that repeats nothing of the record. It is one sentence with the counts, then links into the record as rendered on its branch: the record and its Summary, Seen before and Actions by owner sections.
 
 ## Provenance
 
