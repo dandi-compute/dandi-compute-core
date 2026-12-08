@@ -65,7 +65,9 @@ _DELETION_LABELS = (
     (_NOT_IN_BUCKET_COLUMNS, {"deleted": "not-in-bucket-deleted", "gone": "not-in-bucket-gone"}),
 )
 _COPY_PREFIX = "s3://dandiarchive/"
-_BLOB_LOG_NAME = re.compile(r"DANDI-Backup-Blobs-(\d+)_(\d+)\.log")
+# Both the current and the pre-rename job name, so task logs written before the ``dc-`` rename that
+# are still inside the backup log directory's retention window keep being read into the ledger.
+_BLOB_LOG_NAME = re.compile(r"(?:dc-Backup-Blobs|DANDI-Backup-Blobs)-(\d+)_(\d+)\.log")
 _TASK_START = re.compile(r"^(\S+) starting backup_blobs task ")
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 

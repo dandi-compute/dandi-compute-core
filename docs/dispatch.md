@@ -32,7 +32,7 @@ Because the throttle caps *simultaneously running* tasks and not submitted ones,
 
 A pipeline whose dispatcher is still on the cluster is skipped. That array already holds the pipeline's pending tasks, so a second one would only duplicate them.
 
-Liveness is decided by job name. Each dispatcher carries `dandicompute-dispatch-{pipeline}`, with characters a pipeline name may hold but a job name should not folded to hyphens, so `aind+ephys` becomes `dandicompute-dispatch-aind-ephys`. A dispatcher dedicated to one parameter set appends that set's key, as in `dandicompute-dispatch-aind-ephys-lupin`. A `squeue --me --name <job name>` returning anything in an active state means the dispatcher still owns its array.
+Liveness is decided by job name. Each dispatcher carries `dc-dispatch-{pipeline}`, with characters a pipeline name may hold but a job name should not folded to hyphens, so `aind+ephys` becomes `dc-dispatch-aind-ephys`. A dispatcher dedicated to one parameter set appends that set's key, as in `dc-dispatch-aind-ephys-lupin`. A `squeue --me --name <job name>` returning anything in an active state means the dispatcher still owns its array.
 
 Capsules formed after that array went out wait for it to be exhausted and go out with the next dispatch. Repeated invocations from a crontab are therefore safe: they add nothing while an array is working.
 
@@ -125,17 +125,17 @@ The output reports what each dispatcher dispatched, with one line per array nami
 ```
 aind+ephys/lupin: dispatched 20 capsules as array job 899.
   array 899: 20 capsules requesting 1GB / 1 CPU / mit_preemptable / 48:00:00, at most 10 at a time
-  logs, manifests and scripts: processing/derivatives/logs/dandicompute-dispatch-aind-ephys-lupin
+  logs, manifests and scripts: processing/derivatives/logs/dc-dispatch-aind-ephys-lupin
 
 aind+ephys: dispatched 15 capsules as 2 array jobs, one per distinct set of requested resources.
   array 900: 12 capsules requesting 1GB / 1 CPU / mit_preemptable / 48:00:00, at most 2 at a time
   array 901: 3 capsules requesting 16GB / 1 CPU / mit_preemptable / 48:00:00, at most 2 at a time
 
-  logs, manifests and scripts: processing/derivatives/logs/dandicompute-dispatch-aind-ephys
+  logs, manifests and scripts: processing/derivatives/logs/dc-dispatch-aind-ephys
 
 lfp: dispatched 1 capsule as array job 902.
   array 902: 1 capsule requesting 16GB / 1 CPU / mit_preemptable / 48:00:00, at most 4 at a time
-  logs, manifests and scripts: processing/derivatives/logs/dandicompute-dispatch-lfp
+  logs, manifests and scripts: processing/derivatives/logs/dc-dispatch-lfp
 ```
 
 To dispatch a single pipeline, optionally overriding its configured limit for that invocation:
@@ -150,7 +150,7 @@ The concurrency limit is a per-pipeline setting, so `--max` requires `--pipeline
 
 ## The log directory
 
-Dispatch works inside the `processing/` directory of the base directory given by `--base` (see [Infrastructure](infrastructure.md) for its layout). Every dispatcher keeps its record in one central place under it, `derivatives/logs/{job name}/`. So `aind+ephys` records into `derivatives/logs/dandicompute-dispatch-aind-ephys/`, and its Lupin dispatcher into `derivatives/logs/dandicompute-dispatch-aind-ephys-lupin/`. This mirrors the Dandiset layout, where `derivatives/` already holds dispatch-level records such as `jobs.tsv`.
+Dispatch works inside the `processing/` directory of the base directory given by `--base` (see [Infrastructure](infrastructure.md) for its layout). Every dispatcher keeps its record in one central place under it, `derivatives/logs/{job name}/`. So `aind+ephys` records into `derivatives/logs/dc-dispatch-aind-ephys/`, and its Lupin dispatcher into `derivatives/logs/dc-dispatch-aind-ephys-lupin/`. This mirrors the Dandiset layout, where `derivatives/` already holds dispatch-level records such as `jobs.tsv`.
 
 Each dispatch names its files after the moment it was formed, `{YYYYMMDD-HHMMSS}`. For resource group `n` it writes:
 

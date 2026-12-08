@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=DANDI-Verify-Checksums
+#SBATCH --job-name=dc-Verify-Checksums
 #SBATCH --partition mit_preemptable
 #SBATCH --requeue
 #SBATCH --array 0-15%4

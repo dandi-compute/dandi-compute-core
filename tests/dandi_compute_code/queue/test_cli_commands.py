@@ -549,7 +549,7 @@ def test_cli_clean_reports_how_many_dispatch_directories_went(base_directory: pa
     """dandicompute clean --dispatch reports what it removed."""
     runner = CliRunner()
 
-    removed = [base_directory / "processing" / "dandicompute-dispatch-lfp-20260101-000000"]
+    removed = [base_directory / "processing" / "dc-dispatch-lfp-20260101-000000"]
     with mock.patch(f"{_GROUP}.clean_dispatch_directories", return_value=removed):
         result = runner.invoke(_dandicompute_group, ["clean", "--base", str(base_directory), "--dispatch"])
 

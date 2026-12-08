@@ -111,7 +111,7 @@ Registry
 : A packaged JSON file mapping a short key such as `default` to a parameter or config file and the MD5 that file must still have.
 
 Dispatcher
-: The single SLURM array job that runs all of one pipeline's pending capsules, named `dandicompute-dispatch-{pipeline}`.
+: The single SLURM array job that runs all of one pipeline's pending capsules, named `dc-dispatch-{pipeline}`.
 
 Base directory
 : The fixed working tree on the cluster every command is pointed at with `--base`. See [Infrastructure](infrastructure.md).

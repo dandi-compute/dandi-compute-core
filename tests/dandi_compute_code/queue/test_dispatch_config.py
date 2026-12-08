@@ -115,11 +115,11 @@ def test_from_pipeline_config_raises_for_an_unconfigured_pipeline() -> None:
 @pytest.mark.parametrize(
     ("pipeline", "params_key", "expected_job_name"),
     [
-        ("aind+ephys", None, "dandicompute-dispatch-aind-ephys"),
-        ("lfp", None, "dandicompute-dispatch-lfp"),
-        ("some pipeline", None, "dandicompute-dispatch-some-pipeline"),
-        ("aind+ephys", "lupin", "dandicompute-dispatch-aind-ephys-lupin"),
-        ("aind+ephys", "no motion", "dandicompute-dispatch-aind-ephys-no-motion"),
+        ("aind+ephys", None, "dc-dispatch-aind-ephys"),
+        ("lfp", None, "dc-dispatch-lfp"),
+        ("some pipeline", None, "dc-dispatch-some-pipeline"),
+        ("aind+ephys", "lupin", "dc-dispatch-aind-ephys-lupin"),
+        ("aind+ephys", "no motion", "dc-dispatch-aind-ephys-no-motion"),
     ],
 )
 def test_job_name_folds_characters_a_slurm_job_name_should_not_carry(

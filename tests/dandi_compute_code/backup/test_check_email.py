@@ -43,7 +43,7 @@ def test_compose_check_email_summary_is_short() -> None:
 @pytest.mark.ai_generated
 def test_compose_check_email_checksum_mismatches() -> None:
     needs = _sample()
-    rows = [["job", "DANDI-Verify-Checksums", "ran", "15", "1", "0", "0", "0", ""], ["mismatches", "7"]]
+    rows = [["job", "dc-Verify-Checksums", "ran", "15", "1", "0", "0", "0", ""], ["mismatches", "7"]]
     _set_data(needs=needs, job="CheckBackupJobs", rows=rows)
     needs["CheckBackupJobs"]["outputs"]["mismatches"] = "\n".join(
         f"  blobs/abc/def/{number}: size differs" for number in range(7)
@@ -62,10 +62,10 @@ def test_compose_check_email_checksum_mismatches() -> None:
 def test_compose_check_email_placement_problem_shows_three_log_lines() -> None:
     needs = _sample()
     rows = [
-        ["job", "DANDI-Verify-Blobs", "ran", "0", "0", "1", "0", "0", ""],
-        ["task", "DANDI-Verify-Blobs", "failed", "123", "FAILED", "1:0", "00:10:00"],
-        ["placement", "DANDI-Verify-Blobs", "1"],
-    ] + [["log", "DANDI-Verify-Blobs", "123", line] for line in "abcd"]
+        ["job", "dc-Verify-Blobs", "ran", "0", "0", "1", "0", "0", ""],
+        ["task", "dc-Verify-Blobs", "failed", "123", "FAILED", "1:0", "00:10:00"],
+        ["placement", "dc-Verify-Blobs", "1"],
+    ] + [["log", "dc-Verify-Blobs", "123", line] for line in "abcd"]
     _set_data(needs=needs, job="CheckBackupJobs", rows=rows)
 
     email = compose_check_email(needs)
@@ -81,8 +81,8 @@ def test_compose_check_email_not_submitted_and_still_running() -> None:
     needs = _sample()
     rows = [
         ["window", "24"],
-        ["job", "DANDI-Backup-Nonblobs", "missing", "0", "0", "0", "0", "0", ""],
-        ["job", "DANDI-Backup-Blobs", "waiting", "0", "0", "0", "0", "3", "2026-12-04T22:00:05"],
+        ["job", "dc-Backup-Nonblobs", "missing", "0", "0", "0", "0", "0", ""],
+        ["job", "dc-Backup-Blobs", "waiting", "0", "0", "0", "0", "3", "2026-12-04T22:00:05"],
     ]
     _set_data(needs=needs, job="CheckBackupJobs", rows=rows)
 
@@ -96,8 +96,8 @@ def test_compose_check_email_not_submitted_and_still_running() -> None:
 @pytest.mark.ai_generated
 def test_compose_check_email_lists_many_task_ids_compactly() -> None:
     needs = _sample()
-    rows = [["job", "DANDI-Backup-Blobs", "ran", "0", "0", "0", "20", "0", ""]] + [
-        ["task", "DANDI-Backup-Blobs", "other", f"9_{number}", "PREEMPTED", "0:0", "01:00:00"] for number in range(20)
+    rows = [["job", "dc-Backup-Blobs", "ran", "0", "0", "0", "20", "0", ""]] + [
+        ["task", "dc-Backup-Blobs", "other", f"9_{number}", "PREEMPTED", "0:0", "01:00:00"] for number in range(20)
     ]
     _set_data(needs=needs, job="CheckBackupJobs", rows=rows)
 

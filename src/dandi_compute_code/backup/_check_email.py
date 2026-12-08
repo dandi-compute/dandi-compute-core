@@ -22,12 +22,12 @@ _FAIL, _WARN, _OK, _UNKNOWN = "❌", "⚠️", "✅", "❔"
 
 # The short names of the backup jobs, in the order of the email.
 _JOB_NAMES = {
-    "DANDI-Backup-Blobs": "Blobs",
-    "DANDI-Backup-Nonblobs": "Nonblobs",
-    "DANDI-Update-Backup-Dashboard": "Update-Dashboard",
-    "DANDI-Verify-Checksums": "Verify-Checksums",
-    "DANDI-Verify-Blobs": "Verify-Blobs",
-    "DANDI-Backup-Priority-Blobs": "Priority-Blobs",
+    "dc-Backup-Blobs": "Blobs",
+    "dc-Backup-Nonblobs": "Nonblobs",
+    "dc-Update-Backup-Dashboard": "Update-Dashboard",
+    "dc-Verify-Checksums": "Verify-Checksums",
+    "dc-Verify-Blobs": "Verify-Blobs",
+    "dc-Backup-Priority-Blobs": "Priority-Blobs",
 }
 _STATE_WORDS = {
     "TIMEOUT": "timed out",
@@ -197,7 +197,7 @@ def _backup_jobs(*, job: dict, report: _Report) -> None:
 
     passed = []
     for name, state, completed, mismatch_tasks, failed, others, in_progress, earliest in jobs:
-        short = _JOB_NAMES.get(name, name.removeprefix("DANDI-"))
+        short = _JOB_NAMES.get(name, name.removeprefix("dc-"))
         failed_tasks = tasks[name]["failed"]
         other_tasks = tasks[name]["other"]
         running = f"{in_progress} running" if int(in_progress) else ""
@@ -232,7 +232,7 @@ def _backup_jobs(*, job: dict, report: _Report) -> None:
             continue
         mark = _FAIL if int(failed) or int(mismatch_tasks) else _WARN
         counts = [f"{completed} done"]
-        if name == "DANDI-Verify-Checksums" and not int(mismatch_tasks):
+        if name == "dc-Verify-Checksums" and not int(mismatch_tasks):
             counts.append("0 mismatches")
         if running:
             counts.append(running)

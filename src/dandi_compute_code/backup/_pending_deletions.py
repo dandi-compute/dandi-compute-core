@@ -1,7 +1,7 @@
 """
 Summarize the mirrored blobs the bucket no longer has, for the disk usage snapshot.
 
-The checksum job (DANDI-Verify-Checksums) finds the mirrored blobs that are no
+The checksum job (dc-Verify-Checksums) finds the mirrored blobs that are no
 longer in the bucket and keeps each for `not_in_bucket_grace_days` of its partitions.json (183) from
 when it first found it missing, then deletes it from the mirror. Every event is appended to the record
 (`time`, `event`, `key`, `path`, `job`): `missing` when first found, `reappeared` when back in the
