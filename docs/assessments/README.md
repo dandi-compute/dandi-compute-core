@@ -14,6 +14,14 @@ A record is `YYYY-MM-DD.md`, dated the day it is written, or the day of the post
 
 Its title is `# Report: <scope> common issues investigation`. The scope is `v<version>` (several as `v1.5.2+v1.5.3`, each with its `v`), `<since>_<until>` in days the jobs failed (`open` for a missing end), both (`v1.5.3-2026-12-01_2026-12-07`), or `all`.
 
+## Only what is new
+
+A record holds only what no earlier record has. A cause found before gets one line under `## Seen before`, with a relative link to it in the record that reported it, such as `[2026-11-30 cause 2](2026-11-30.md#cause-2)`, and the ids of its jobs. Nothing else of that cause is repeated.
+
+The links land on headings. `build_report.py` heads every report of a record `### Cause <n>`, and each of its parts `#### Cause <n><part>`, as in `#### Cause 4A`. GitHub anchors those headings as `#cause-4` and `#cause-4a`. The headings stay visible. Everything from one heading to the next is collapsed under the report's or the part's title. A `---` rule separates each cause from the next, the parts of a report included. On 2026-12-08 the 2026-11-30 record was rebuilt into this layout from its own reports. Its text did not change.
+
+A pull request that adds a record has, as its whole description, a link to the record as rendered on its branch.
+
 ## Provenance
 
 Every record opens with these two tables under its title. They follow the stamp of the con/skills [report conventions](https://github.com/con/skills/blob/631bb1c50522a2a917165b2d19ce28a9412445f6/skills/code-quality-report-conventions/report-conventions.md#L9-L34) (v0.5.0).

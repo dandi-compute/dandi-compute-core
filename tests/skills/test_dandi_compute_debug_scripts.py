@@ -262,15 +262,29 @@ Text.
 
 
 @pytest.mark.ai_generated
-def test_collapse_nests_parts_and_evidence() -> None:
+def test_collapse_heads_each_cause_over_a_collapsed_section() -> None:
     title, parts, block = build_report.collapse(text=_REPORT, number="003")
 
-    assert title == "003. ZeroDivisionError (spikesort_lupin)"
-    assert parts == ["A. First cause", "B. Second cause"]
-    assert block.count("<details>") == 4
-    assert block.count("</details>") == 4
-    assert "#### Reproduce" in block
+    assert title == "Cause 3: ZeroDivisionError (spikesort_lupin)"
+    assert parts == ["Cause 3A: First cause", "Cause 3B: Second cause"]
+    assert "### Cause 3\n\n<details><summary><b>ZeroDivisionError (spikesort_lupin)</b></summary>" in block
+    assert "#### Cause 3A\n\n<details><summary><b>First cause</b></summary>" in block
+    assert "#### Cause 3B\n\n<details><summary><b>Second cause</b></summary>" in block
+    assert "<details><summary><b>Evidence</b></summary>" in block
+    assert "<details><summary><b>Reproduce</b></summary>" in block
+    assert block.count("<details>") == 5
+    assert block.count("</details>") == 5
     assert "# a shell comment, not a heading" in block
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize("heading", ["### Cause 3\n", "#### Cause 3A\n", "#### Cause 3B\n"])
+def test_collapse_keeps_cause_headings_outside_every_details(heading: str) -> None:
+    """A link to #cause-3a lands on a heading that a collapsed section does not hide."""
+    _, _, block = build_report.collapse(text=_REPORT, number="003")
+
+    before = block[: block.index(heading)]
+    assert before.count("<details>") == before.count("</details>")
 
 
 @pytest.mark.ai_generated
@@ -292,3 +306,129 @@ def test_main_writes_a_record_with_one_final_newline(monkeypatch: pytest.MonkeyP
     record = record_file_path.read_text()
     assert record.endswith("</details>\n")
     assert not record.endswith("\n\n")
+
+
+@pytest.mark.ai_generated
+def test_main_puts_the_reports_under_their_own_section(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """GitHub anchors a "### Cause 3B" heading as #cause-3b, which later records link to."""
+    intro_file_path = tmp_path / "intro.md"
+    intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nOne cause.\n")
+    report_file_path = tmp_path / "003-zero-division.md"
+    report_file_path.write_text(_REPORT)
+    record_file_path = tmp_path / "record.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["build_report.py", "--intro", str(intro_file_path), "--out", str(record_file_path), str(report_file_path)],
+    )
+
+    build_report.main()
+
+    record = record_file_path.read_text()
+    assert "- Reports, one section per new cause:\n  - Cause 3: ZeroDivisionError (spikesort_lupin)\n" in record
+    assert "\n## Reports\n" in record
+    assert record.index("## Reports") < record.index("### Cause 3\n") < record.index("#### Cause 3B\n")
+
+
+@pytest.mark.ai_generated
+def test_main_separates_one_report_from_the_next(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    intro_file_path = tmp_path / "intro.md"
+    intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nTwo causes.\n")
+    first_report_file_path = tmp_path / "001-killed.md"
+    first_report_file_path.write_text("# Killed (preprocessing)\n\n- **Verdict:** INFRA.\n")
+    second_report_file_path = tmp_path / "002-zero-division.md"
+    second_report_file_path.write_text(_REPORT)
+    record_file_path = tmp_path / "record.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_report.py",
+            "--intro",
+            str(intro_file_path),
+            "--out",
+            str(record_file_path),
+            str(first_report_file_path),
+            str(second_report_file_path),
+        ],
+    )
+
+    build_report.main()
+
+    record = record_file_path.read_text()
+    assert "</details>\n\n---\n\n### Cause 2\n" in record
+    assert "</details>\n\n---\n\n#### Cause 2A\n" in record
+    assert "</details>\n\n---\n\n#### Cause 2B\n" in record
+    assert record.count("\n---\n") == 3
+
+
+@pytest.mark.ai_generated
+def test_main_builds_a_record_without_reports(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """When every cause was seen before, the record is the intro with its Contents and nothing after it."""
+    intro_file_path = tmp_path / "intro.md"
+    intro_file_path.write_text(
+        "# Report: v1.5.2 common issues investigation\n\n## Summary\n\nNo new cause.\n\n## Seen before\n\n"
+        "- [2026-11-30 cause 2](2026-11-30.md#cause-2): Join mismatch (Nextflow head), 1 job: job-26120184e82a\n"
+    )
+    record_file_path = tmp_path / "record.md"
+    monkeypatch.setattr(
+        sys, "argv", ["build_report.py", "--intro", str(intro_file_path), "--out", str(record_file_path)]
+    )
+
+    build_report.main()
+
+    record = record_file_path.read_text()
+    assert "## Contents\n\n- Summary\n- Seen before\n\n## Summary" in record
+    assert "## Reports" not in record
+    assert record.endswith("job-26120184e82a\n")
+
+
+_EARLIER_RECORD = """\
+# Report: v1.5.2 common issues investigation
+
+## Seen before
+
+- [2026-11-23 cause 1](2026-11-23.md#cause-1): Resampling produced nonfinite values, 1 job: job-261130aaaaaa
+
+## Actions by owner
+
+- [ ] Archive job-261130bbbbbb (2).
+
+## Reports
+
+### Cause 2
+
+**Join mismatch**
+
+| job-261130bbbbbb | 000552 |
+
+### Cause 4
+
+**Tasks lost**
+
+| job-261130cccccc | 001697 |
+
+#### Cause 4A
+
+**Work directory missing**
+
+| job-261130cccccc-2 | 001873 |
+
+### Cause 5 is not a cause heading, and job-261130eeeeee stays under cause 4A
+"""
+
+
+@pytest.mark.ai_generated
+def test_listed_before_names_the_cause_of_each_job(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "2026-11-30.md").write_text(_EARLIER_RECORD)
+    (tmp_path / "README.md").write_text("| job-261130dddddd | an id in the index is not a listing |\n")
+
+    listed = issues.listed_before(tmp_path)
+
+    assert listed == {
+        "job-261130aaaaaa": ["2026-11-23.md#cause-1"],
+        "job-261130bbbbbb": ["2026-11-30.md", "2026-11-30.md#cause-2"],
+        "job-261130cccccc": ["2026-11-30.md#cause-4"],
+        "job-261130cccccc-2": ["2026-11-30.md#cause-4a"],
+        "job-261130eeeeee": ["2026-11-30.md#cause-4a"],
+    }
