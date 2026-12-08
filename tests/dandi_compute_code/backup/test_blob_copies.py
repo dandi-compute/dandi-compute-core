@@ -136,12 +136,15 @@ def test_report_without_a_ledger(paths: dict[str, pathlib.Path]) -> None:
 
 
 @pytest.mark.ai_generated
-def test_backfill_adds_each_logged_copy_once(tmp_path: pathlib.Path) -> None:
+# Both the current job name and the pre-rename one, since task logs under the old name may still be
+# in the backup log directory's retention window when the rename deploys.
+@pytest.mark.parametrize("blob_log_prefix", ["dc-Backup-Blobs", "DANDI-Backup-Blobs"])
+def test_backfill_adds_each_logged_copy_once(blob_log_prefix: str, tmp_path: pathlib.Path) -> None:
     log_directory = tmp_path / "logs"
     log_directory.mkdir()
     blob_path = tmp_path / "blob"
     blob_path.write_bytes(b"123")
-    log_path = log_directory / "DANDI-Backup-Blobs-100_3.log"
+    log_path = log_directory / f"{blob_log_prefix}-100_3.log"
     log_path.write_text(
         "2026-11-01T22:00:05-05:00 starting backup_blobs task 3 (job 100 on node)\n"
         f"s5cmd cp --if-size-differ s3://dandiarchive/blobs/000/* {tmp_path}/\n"
@@ -149,7 +152,7 @@ def test_backfill_adds_each_logged_copy_once(tmp_path: pathlib.Path) -> None:
         f"cp s3://dandiarchive/{_KEY_B} {tmp_path / 'missing'}\n"
     )
     os.utime(log_path, (1_764_000_000, 1_764_000_000))
-    (log_directory / "DANDI-Backup-Nonblobs-5.log").write_text(f"cp s3://dandiarchive/{_KEY_C} /x\n")
+    (log_directory / "dc-Backup-Nonblobs-5.log").write_text(f"cp s3://dandiarchive/{_KEY_C} /x\n")
     ledger_path = tmp_path / "ledger.tsv"
 
     first_added = backfill_blob_copies(log_directory=log_directory, ledger_path=ledger_path)

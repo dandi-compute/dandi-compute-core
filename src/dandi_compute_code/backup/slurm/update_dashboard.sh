@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=DANDI-Update-Backup-Dashboard
+#SBATCH --job-name=dc-Update-Backup-Dashboard
 #SBATCH --mem=1GB
 #SBATCH --cpus-per-task 1
 #SBATCH --partition=mit_preemptable

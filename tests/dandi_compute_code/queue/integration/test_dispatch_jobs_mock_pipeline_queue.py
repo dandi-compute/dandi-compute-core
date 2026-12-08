@@ -63,7 +63,7 @@ def test_dispatch_jobs_leaves_a_live_dispatcher_to_exhaust_its_array(
         ),
         mock.patch(
             "dandi_compute_code.queue._dispatch.subprocess.run",
-            side_effect=_cluster_calls(active_dispatcher_job_names={"dandicompute-dispatch-aind-ephys"}),
+            side_effect=_cluster_calls(active_dispatcher_job_names={"dc-dispatch-aind-ephys"}),
         ),
     ):
         results = PipelineQueue.dispatch_jobs(base_directory=base_directory, jitter_seconds=0.0)

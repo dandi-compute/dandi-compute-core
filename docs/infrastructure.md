@@ -58,9 +58,9 @@ Every command takes `--base`, defaulting to `/orcd/data/dandi/001/dandi-compute`
     │       └── derivatives/.../job-{id}/
     ├── move-capsule-XXXXXXXX/   # temporary, while `archive add` moves a capsule
     ├── copy-capsules-XXXXXXXX/  # temporary, while `archive copy` copies Zarr assets
-    ├── dandicompute-dispatch-{pipeline}-{YYYYMMDD-HHMMSS}/   # one per dispatch
+    ├── dc-dispatch-{pipeline}-{YYYYMMDD-HHMMSS}/   # one per dispatch
     │   └── task-{array job}-{task}/
-    ├── derivatives/logs/dandicompute-dispatch-{pipeline}/   # manifests, scripts, array logs
+    ├── derivatives/logs/dc-dispatch-{pipeline}/   # manifests, scripts, array logs
     └── done.txt                 # preparation trees whose script ran to completion
 ```
 
@@ -71,7 +71,7 @@ Every command takes `--base`, defaulting to `/orcd/data/dandi/001/dandi-compute`
 | `work/` | Nextflow | `dandicompute clean --work` |
 | `work/bazel/` | Bazel, run by some pipeline step. The cluster user's `~/.bazelrc` points it here instead of the home directory. | dandi-compute-runner's `launcher/clean_bazel.sh`, every 15 minutes, once an output base has been idle for an hour |
 | `processing/prepare-job-*` | `prepare aind`, `jobs create` | Nothing automatic |
-| `processing/dandicompute-dispatch-*` | `jobs dispatch` | `dandicompute clean --dispatch`, once no dispatcher is live and the directory is old enough |
+| `processing/dc-dispatch-*` | `jobs dispatch` | `dandicompute clean --dispatch`, once no dispatcher is live and the directory is old enough |
 | `processing/derivatives/logs/` | `jobs dispatch` and its array tasks | Never. It is the permanent dispatch record. |
 | temporary trees from `jobs refresh`, `issues`, `archive add`, `archive copy` | Those commands | The same command on success. Kept with `--test`, or when a step fails. |
 

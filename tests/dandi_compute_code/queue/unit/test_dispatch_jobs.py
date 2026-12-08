@@ -75,7 +75,7 @@ def test_dispatch_jobs_gives_a_dedicated_parameter_set_its_own_dispatcher(base_d
     calls = {call.kwargs["dispatch_config"].params_key: call.kwargs for call in mock_dispatch.call_args_list}
     assert calls["lupin"]["code_dir_paths"] == [code_dir_paths[1], code_dir_paths[3]]
     assert calls["lupin"]["dispatch_config"].max_concurrent == 10
-    assert calls["lupin"]["dispatch_config"].job_name == "dandicompute-dispatch-aind-ephys-lupin"
+    assert calls["lupin"]["dispatch_config"].job_name == "dc-dispatch-aind-ephys-lupin"
     assert calls[None]["code_dir_paths"] == [code_dir_paths[0], code_dir_paths[2]]
     assert calls[None]["dispatch_config"].max_concurrent == 2
 

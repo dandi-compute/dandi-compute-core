@@ -27,7 +27,7 @@ the only crontab installed on the cluster's login node. It submits each of them 
 30 11 * * * /orcd/data/dandi/001/dandi-compute/dandi-compute-runner/launcher/backup.sh verify-blobs > /dev/null 2>&1
 ```
 
-`backup.sh` names the jobs (`DANDI-Backup-Blobs`, `DANDI-Backup-Nonblobs`, `DANDI-Update-Backup-Dashboard`, `DANDI-Verify-Checksums`, `DANDI-Verify-Blobs`),
+`backup.sh` names the jobs (`dc-Backup-Blobs`, `dc-Backup-Nonblobs`, `dc-Update-Backup-Dashboard`, `dc-Verify-Checksums`, `dc-Verify-Blobs`),
 keeps the per-kind `flock` around `sbatch`, and records each submission in DANDI Compute's global logs. It
 passes `--output` and `--error` itself, which take precedence over the `#SBATCH` ones in these scripts, so
 each job's output goes to `/orcd/data/dandi/001/backup/logs/{job name}-{job ID}.log` (or

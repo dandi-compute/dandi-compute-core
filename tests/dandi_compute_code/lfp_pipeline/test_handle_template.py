@@ -217,7 +217,7 @@ def test_rendered_script_has_sbatch_header(tmp_path) -> None:
     script = _render(tmp_path)
 
     assert script.startswith("#!/bin/bash")
-    assert "#SBATCH --job-name=DANDI-Compute-LFP" in script
+    assert "#SBATCH --job-name=dc-Compute-LFP" in script
     assert "#SBATCH --output=/dataset/logs/job-%j_slurm.log" in script
 
 

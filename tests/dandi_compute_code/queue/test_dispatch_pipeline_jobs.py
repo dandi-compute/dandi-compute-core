@@ -116,7 +116,7 @@ def test_dispatch_script_carries_the_job_name_and_configured_throttle(
     )
 
     script = _script(result)
-    assert "#SBATCH --job-name=dandicompute-dispatch-aind-ephys" in script
+    assert "#SBATCH --job-name=dc-dispatch-aind-ephys" in script
     assert "#SBATCH --array=1-3%2" in script
 
 
@@ -297,7 +297,7 @@ def test_dispatch_asks_squeue_only_about_this_pipelines_dispatcher(base_director
     squeue_command = mock_run.call_args_list[0].args[0]
     assert squeue_command[0] == "squeue"
     assert "--me" in squeue_command
-    assert squeue_command[squeue_command.index("--name") + 1] == "dandicompute-dispatch-aind-ephys"
+    assert squeue_command[squeue_command.index("--name") + 1] == "dc-dispatch-aind-ephys"
 
 
 @pytest.mark.ai_generated
@@ -577,9 +577,9 @@ def test_dispatch_records_manifests_and_scripts_in_the_central_log_directory(
         capsule_resources=capsule_resources,
     )
 
-    expected_log_directory = base_directory / "processing" / "derivatives" / "logs" / "dandicompute-dispatch-aind-ephys"
+    expected_log_directory = base_directory / "processing" / "derivatives" / "logs" / "dc-dispatch-aind-ephys"
     assert result.log_directory == expected_log_directory
-    timestamp = result.dispatch_directory.name.removeprefix("dandicompute-dispatch-aind-ephys-")
+    timestamp = result.dispatch_directory.name.removeprefix("dc-dispatch-aind-ephys-")
     recorded_file_names = sorted(path.name for path in expected_log_directory.iterdir())
     assert recorded_file_names == [
         f"{timestamp}-dispatch-1.sh",
@@ -596,7 +596,7 @@ def test_dispatch_script_writes_its_output_to_the_central_log_directory(
     """Array task output goes to the central log directory, named after the dispatch and its group."""
     result = _dispatch(base_directory=base_directory, code_dir_paths=_AIND_CODE_DIR_PATHS)
 
-    timestamp = result.dispatch_directory.name.removeprefix("dandicompute-dispatch-aind-ephys-")
+    timestamp = result.dispatch_directory.name.removeprefix("dc-dispatch-aind-ephys-")
     expected_log_file_path = result.log_directory.absolute() / f"{timestamp}-dispatch-1-%A_%a.log"
     script = _script(result)
     assert f"#SBATCH --output={expected_log_file_path}" in script
