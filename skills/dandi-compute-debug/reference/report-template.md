@@ -2,6 +2,7 @@
 
 - **Verdict:** DATA | PIPELINE (<repo or project>) | INFRA. <One or two sentences: the root cause.>
 - **Status:** <only if not fully confirmed, e.g. "Not yet reproduced on the real data: …">
+- **Seen before:** <only for something new about a cause a record already gives: [<date> cause <#>](<date>.md#cause-<#>). Report only what is new here, and repeat nothing from that record.>
 - **Issue page group:** `<signature>`
 - **Error:** `<exact final error line>`
 - **Process:** `<process>`, exit <n>. Pipeline <version>, sorter <sorter>, spikeinterface <version>. Investigated <YYYY-MM-DD>.
