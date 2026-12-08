@@ -262,38 +262,38 @@ Text.
 
 
 @pytest.mark.ai_generated
-def test_collapse_heads_each_cause_and_collapses_evidence_and_reproduce() -> None:
+def test_collapse_heads_each_cause_over_a_collapsed_section() -> None:
     title, parts, block = build_report.collapse(text=_REPORT, number="003")
 
     assert title == "Cause 3: ZeroDivisionError (spikesort_lupin)"
     assert parts == ["Cause 3A: First cause", "Cause 3B: Second cause"]
-    assert "### Cause 3\n\n**ZeroDivisionError (spikesort_lupin)**" in block
-    assert "#### Cause 3A\n\n**First cause**" in block
-    assert "#### Cause 3B\n\n**Second cause**" in block
+    assert "### Cause 3\n\n<details><summary><b>ZeroDivisionError (spikesort_lupin)</b></summary>" in block
+    assert "#### Cause 3A\n\n<details><summary><b>First cause</b></summary>" in block
+    assert "#### Cause 3B\n\n<details><summary><b>Second cause</b></summary>" in block
     assert "<details><summary><b>Evidence</b></summary>" in block
     assert "<details><summary><b>Reproduce</b></summary>" in block
-    assert block.count("<details>") == 2
-    assert block.count("</details>") == 2
+    assert block.count("<details>") == 5
+    assert block.count("</details>") == 5
     assert "# a shell comment, not a heading" in block
 
 
 @pytest.mark.ai_generated
-@pytest.mark.parametrize(
-    ("report_text", "expected_ending"),
-    [
-        (_REPORT, "Text.\n"),
-        ("# ZeroDivisionError (spikesort_lupin)\n\n## Evidence\n\n- a log line\n", "</details>\n"),
-    ],
-    ids=["ends with text", "ends with a collapsed section"],
-)
-def test_main_writes_a_record_with_one_final_newline(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, report_text: str, expected_ending: str
-) -> None:
+@pytest.mark.parametrize("heading", ["### Cause 3\n", "#### Cause 3A\n", "#### Cause 3B\n"])
+def test_collapse_keeps_cause_headings_outside_every_details(heading: str) -> None:
+    """A link to #cause-3a lands on a heading that a collapsed section does not hide."""
+    _, _, block = build_report.collapse(text=_REPORT, number="003")
+
+    before = block[: block.index(heading)]
+    assert before.count("<details>") == before.count("</details>")
+
+
+@pytest.mark.ai_generated
+def test_main_writes_a_record_with_one_final_newline(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """The record passes the end-of-file-fixer hook as written."""
     intro_file_path = tmp_path / "intro.md"
     intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nOne cause.\n")
     report_file_path = tmp_path / "001-zero-division.md"
-    report_file_path.write_text(report_text)
+    report_file_path.write_text(_REPORT)
     record_file_path = tmp_path / "record.md"
     monkeypatch.setattr(
         sys,
@@ -304,7 +304,7 @@ def test_main_writes_a_record_with_one_final_newline(
     build_report.main()
 
     record = record_file_path.read_text()
-    assert record.endswith(expected_ending)
+    assert record.endswith("</details>\n")
     assert not record.endswith("\n\n")
 
 

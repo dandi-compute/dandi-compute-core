@@ -9,7 +9,8 @@ intro.md holds the title, the scope paragraph and the cross-report sections (Sum
 Actions by owner, Confidence). The script adds a plain-text Contents list before the intro's first "## " heading,
 then a "## Reports" section with one "### Cause <n>" heading per report and one "#### Cause <n><part>" per
 "## A./B." part. GitHub anchors those headings as #cause-4 and #cause-4a, so later records link a cause as
-2026-11-30.md#cause-4a and land on it, open. Only the Evidence and Reproduce sections are collapsed.
+2026-11-30.md#cause-4a. The headings stay visible. Everything from one heading to the next is collapsed under the
+report's or the part's title, and Evidence and Reproduce are collapsed again inside it.
 GitHub issue comments have no working in-page anchors, so the Contents list has no links.
 """
 
@@ -21,7 +22,7 @@ COLLAPSED = ("Evidence", "Reproduce")
 
 
 def collapse(*, text, number):
-    """One report -> its "Cause <n>" section, with parts as "Cause <n><part>" and Evidence and Reproduce collapsed."""
+    """One report -> "Cause <n>" and "Cause <n><part>" headings, each over a collapsed section of its own."""
     cause = str(int(number))
     out, stack, fence = [], [], False  # stack: heading levels of the open <details>
 
@@ -37,16 +38,24 @@ def collapse(*, text, number):
         m = None if fence else re.match(r"^(#+) (.*)", line)
         if m:
             level, head = len(m.group(1)), m.group(2)
-            close(level)
+            part = re.match(r"([A-Z])\. (.*)", head) if level == 2 else None
+            # a cause heading sits outside every <details>, so a link to it lands on something visible
+            close(1 if part else level)
             if level == 1:
                 # the heading stays this short so GitHub's anchor for it is exactly cause-<n>
                 title = f"Cause {cause}: {head}"
-                out += [f"### Cause {cause}", "", f"**{head}**"]
+                out += [f"### Cause {cause}", "", f"<details><summary><b>{head}</b></summary>", ""]
+                stack.append(1)
                 continue
-            part = re.match(r"([A-Z])\. (.*)", head) if level == 2 else None
             if part:
                 parts.append(f"Cause {cause}{part.group(1)}: {part.group(2)}")
-                out += [f"#### Cause {cause}{part.group(1)}", "", f"**{part.group(2)}**"]
+                out += [
+                    f"#### Cause {cause}{part.group(1)}",
+                    "",
+                    f"<details><summary><b>{part.group(2)}</b></summary>",
+                    "",
+                ]
+                stack.append(2)
                 continue
             if any(word in head for word in COLLAPSED):
                 out += [f"<details><summary><b>{head}</b></summary>", ""]
@@ -85,12 +94,7 @@ def main():
     body = "\n\n".join(blocks)
     record = intro.rstrip() + "\n"
     if blocks:
-        record = (
-            intro
-            + "\n## Reports\n\nOne section per new cause. Click Evidence or Reproduce to expand it.\n\n"
-            + body
-            + "\n"
-        )
+        record = intro + "\n## Reports\n\nOne section per new cause. Click a title to expand it.\n\n" + body + "\n"
     pathlib.Path(args.out).write_text(record)
     assert body.count("<details>") == body.count("</details>")
     print(
