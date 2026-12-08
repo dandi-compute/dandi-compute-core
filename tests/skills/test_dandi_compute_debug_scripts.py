@@ -331,6 +331,36 @@ def test_main_puts_the_reports_under_their_own_section(monkeypatch: pytest.Monke
 
 
 @pytest.mark.ai_generated
+def test_main_separates_one_report_from_the_next(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    intro_file_path = tmp_path / "intro.md"
+    intro_file_path.write_text("# Report: v1.5.2 common issues investigation\n\n## Summary\n\nTwo causes.\n")
+    first_report_file_path = tmp_path / "001-killed.md"
+    first_report_file_path.write_text("# Killed (preprocessing)\n\n- **Verdict:** INFRA.\n")
+    second_report_file_path = tmp_path / "002-zero-division.md"
+    second_report_file_path.write_text(_REPORT)
+    record_file_path = tmp_path / "record.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_report.py",
+            "--intro",
+            str(intro_file_path),
+            "--out",
+            str(record_file_path),
+            str(first_report_file_path),
+            str(second_report_file_path),
+        ],
+    )
+
+    build_report.main()
+
+    record = record_file_path.read_text()
+    assert "</details>\n\n---\n\n### Cause 2\n" in record
+    assert record.count("\n---\n") == 1
+
+
+@pytest.mark.ai_generated
 def test_main_builds_a_record_without_reports(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """When every cause was seen before, the record is the intro with its Contents and nothing after it."""
     intro_file_path = tmp_path / "intro.md"

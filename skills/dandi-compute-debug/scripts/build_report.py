@@ -10,7 +10,8 @@ Actions by owner, Confidence). The script adds a plain-text Contents list before
 then a "## Reports" section with one "### Cause <n>" heading per report and one "#### Cause <n><part>" per
 "## A./B." part. GitHub anchors those headings as #cause-4 and #cause-4a, so later records link a cause as
 2026-11-30.md#cause-4a. The headings stay visible. Everything from one heading to the next is collapsed under the
-report's or the part's title, and Evidence and Reproduce are collapsed again inside it.
+report's or the part's title, and Evidence and Reproduce are collapsed again inside it. A "---" rule separates
+one report from the next. The parts of one report are not separated, so they read as one group.
 GitHub issue comments have no working in-page anchors, so the Contents list has no links.
 """
 
@@ -91,7 +92,7 @@ def main():
     toc += "\n"
     first = re.search(r"^## ", intro, re.M)
     intro = intro[: first.start()] + toc + intro[first.start() :] if first else intro + "\n" + toc
-    body = "\n\n".join(blocks)
+    body = "\n\n---\n\n".join(blocks)
     record = intro.rstrip() + "\n"
     if blocks:
         record = intro + "\n## Reports\n\nOne section per new cause. Click a title to expand it.\n\n" + body + "\n"
