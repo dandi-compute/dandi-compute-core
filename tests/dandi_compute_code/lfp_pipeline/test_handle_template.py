@@ -35,6 +35,9 @@ _STUB_EXECUTABLES = {
 echo "apptainer $*" >> "$STUB_CALLS"
 if [ "$1" = "pull" ]; then
     echo "image" > "$3"
+    if [ -n "${STUB_IMAGE_PLACED_DURING_PULL:-}" ]; then
+        echo "placed" > "${3%.partial-*}"
+    fi
     exit "${STUB_PULL_STATUS:-0}"
 fi
 shift
@@ -303,6 +306,31 @@ def test_cached_image_is_not_pulled_again(capsule: _Capsule) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert [call for call in capsule.calls() if call.startswith("apptainer pull")] == []
     assert capsule.image_file_path.read_text() == "cached\n"
+
+
+@_requires_bash
+@pytest.mark.ai_generated
+def test_image_placed_by_another_capsule_during_the_pull_is_kept(capsule: _Capsule) -> None:
+    result = capsule.run(STUB_IMAGE_PLACED_DURING_PULL="1")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert capsule.image_file_path.read_text() == "placed\n"
+    assert list(capsule.image_file_path.parent.iterdir()) == [capsule.image_file_path]
+
+
+@_requires_bash
+@pytest.mark.ai_generated
+def test_empty_log_files_are_removed_before_the_upload(capsule: _Capsule) -> None:
+    empty_log_file_path = capsule.dataset_directory / "logs" / "duct_stdout"
+    empty_log_file_path.touch()
+    kept_log_file_path = capsule.dataset_directory / "logs" / "duct_stderr"
+    kept_log_file_path.write_text("text\n")
+
+    result = capsule.run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert empty_log_file_path.exists() is False
+    assert kept_log_file_path.read_text() == "text\n"
 
 
 @_requires_bash

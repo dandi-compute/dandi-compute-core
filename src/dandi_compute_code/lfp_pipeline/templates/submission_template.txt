@@ -41,6 +41,9 @@ upload_capsule() {
         rm -rf "{{ output_nwb_file_path }}"
     fi
     cd "{{ dataset_directory }}"
+    # The archive refuses empty files, such as the log of a run that printed nothing, and one refusal
+    # fails the whole upload.
+    find "{{ log_directory }}" -type f -empty -delete
     local upload_status=1
     if [ -f "$IMAGE_FILE_PATH" ] && command -v apptainer > /dev/null; then
         run_in_image dandi upload --allow-any-path --validation skip
@@ -82,7 +85,8 @@ module load apptainer
 set -u
 
 # The image is pulled under a name of its own and then moved into place, so no capsule ever runs a
-# partial image.
+# partial image. Capsules that start together all pull it. Only the first one's copy is kept, since
+# replacing the image under a capsule that already runs it can kill that capsule with a bus error.
 if [ ! -f "$IMAGE_FILE_PATH" ]; then
     mkdir -p "$(dirname "$IMAGE_FILE_PATH")"
     PARTIAL_IMAGE_FILE_PATH="${IMAGE_FILE_PATH}.partial-${SLURM_JOB_ID:-$$}"
@@ -91,7 +95,8 @@ if [ ! -f "$IMAGE_FILE_PATH" ]; then
         echo "=== Unable to pull {{ container_image }}. Is that tag published to the registry? ==="
         exit 1
     fi
-    mv -f "$PARTIAL_IMAGE_FILE_PATH" "$IMAGE_FILE_PATH"
+    mv -n "$PARTIAL_IMAGE_FILE_PATH" "$IMAGE_FILE_PATH" 2> /dev/null || [ -f "$IMAGE_FILE_PATH" ]
+    rm -f "$PARTIAL_IMAGE_FILE_PATH"
 fi
 
 cd "{{ dataset_directory }}"
