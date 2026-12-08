@@ -6,7 +6,7 @@ manifest_targets:
 dependencies:
 - repo_url: _local/dandi-compute-debug
   name: dandi-compute-debug
-  version: 0.2.0
+  version: 0.3.0
   package_type: hybrid
   deployed_files:
   - .agents/skills/dandi-compute-debug
@@ -28,16 +28,16 @@ dependencies:
   - .claude/skills/dandi-compute-debug/scripts/fetch_job.py
   - .claude/skills/dandi-compute-debug/scripts/issues.py
   deployed_file_hashes:
-    .agents/skills/dandi-compute-debug/SKILL.md: sha256:b1664a6b584124ccc0172ef8dd7620f98229b430d917850ff868d4ac88cafa12
-    .agents/skills/dandi-compute-debug/apm.yml: sha256:d39c7f2507454db6ad9c6a341e3d460a2533f81ed892177590b1529e427e0308
+    .agents/skills/dandi-compute-debug/SKILL.md: sha256:8e021f3ecec5c218c100e669e53221055dafdd0c0e1f71da6d480a2dc5071c90
+    .agents/skills/dandi-compute-debug/apm.yml: sha256:8fb38c48ff53cabf57d1ade3179d5219ec415a2ba0cf01ab3680675002d4aad4
     .agents/skills/dandi-compute-debug/reference/pipeline.md: sha256:d78ee3d049e397d1c6cd713869cfc4c57b5622891c7299f8e211fcc5e0d9dbb8
     .agents/skills/dandi-compute-debug/reference/report-template.md: sha256:c2b762f389fc480b341131f1e7b5789caeb0e44d1b010a2cc33b1b429842fdc0
     .agents/skills/dandi-compute-debug/scripts/build_report.py: sha256:669436fee31378b6dc3f9b24f1b4df61ac0fd2f2d953b462dcd0919eeaf4243c
     .agents/skills/dandi-compute-debug/scripts/check_nwb.py: sha256:f199c615d26015573a7e20a5ad917a6741cad9774a18928b4b2aa0e626a76f14
     .agents/skills/dandi-compute-debug/scripts/fetch_job.py: sha256:b98987c351149b512448a291fbbc022a4514b2e24a50b1f566b84a32c515e623
     .agents/skills/dandi-compute-debug/scripts/issues.py: sha256:b9adf8274ab225c8bc1079e3f7496472ed7a6f227de327b4b2edce7acb4b359f
-    .claude/skills/dandi-compute-debug/SKILL.md: sha256:b1664a6b584124ccc0172ef8dd7620f98229b430d917850ff868d4ac88cafa12
-    .claude/skills/dandi-compute-debug/apm.yml: sha256:d39c7f2507454db6ad9c6a341e3d460a2533f81ed892177590b1529e427e0308
+    .claude/skills/dandi-compute-debug/SKILL.md: sha256:8e021f3ecec5c218c100e669e53221055dafdd0c0e1f71da6d480a2dc5071c90
+    .claude/skills/dandi-compute-debug/apm.yml: sha256:8fb38c48ff53cabf57d1ade3179d5219ec415a2ba0cf01ab3680675002d4aad4
     .claude/skills/dandi-compute-debug/reference/pipeline.md: sha256:d78ee3d049e397d1c6cd713869cfc4c57b5622891c7299f8e211fcc5e0d9dbb8
     .claude/skills/dandi-compute-debug/reference/report-template.md: sha256:c2b762f389fc480b341131f1e7b5789caeb0e44d1b010a2cc33b1b429842fdc0
     .claude/skills/dandi-compute-debug/scripts/build_report.py: sha256:669436fee31378b6dc3f9b24f1b4df61ac0fd2f2d953b462dcd0919eeaf4243c
@@ -46,11 +46,11 @@ dependencies:
     .claude/skills/dandi-compute-debug/scripts/issues.py: sha256:b9adf8274ab225c8bc1079e3f7496472ed7a6f227de327b4b2edce7acb4b359f
   source: local
   local_path: ./skills/dandi-compute-debug
-  content_hash: sha256:56666a3acce9f9809dafb3ae55fcf1613c24b0777fcbc2c702d09375bffece63
+  content_hash: sha256:fc9fe094828db5f00bb6391e197dc3b60c1052bbf9af303f9cfddd3f08a4d2ac
   declared_license: MIT
 - repo_url: _local/dandi-compute-report
   name: dandi-compute-report
-  version: 0.2.0
+  version: 0.3.0
   package_type: hybrid
   deployed_files:
   - .agents/skills/dandi-compute-report
@@ -60,13 +60,13 @@ dependencies:
   - .claude/skills/dandi-compute-report/SKILL.md
   - .claude/skills/dandi-compute-report/apm.yml
   deployed_file_hashes:
-    .agents/skills/dandi-compute-report/SKILL.md: sha256:2dd20c36141a0e689366f9e857b6387661b4f63528a5faa3dd445dc0a5d477ed
-    .agents/skills/dandi-compute-report/apm.yml: sha256:840ec6c4499163bd0278a61d049b9176d17c377ec3413a8ced8f4eb83ee8ebb3
-    .claude/skills/dandi-compute-report/SKILL.md: sha256:2dd20c36141a0e689366f9e857b6387661b4f63528a5faa3dd445dc0a5d477ed
-    .claude/skills/dandi-compute-report/apm.yml: sha256:840ec6c4499163bd0278a61d049b9176d17c377ec3413a8ced8f4eb83ee8ebb3
+    .agents/skills/dandi-compute-report/SKILL.md: sha256:658673d984b0dae8420a1d799a799daf660fb385393ed20dcd4717d7a19d9509
+    .agents/skills/dandi-compute-report/apm.yml: sha256:be9f17507cf43094336f9e1d08554f14e4eea2a2a314bd837855f41960fbfcea
+    .claude/skills/dandi-compute-report/SKILL.md: sha256:658673d984b0dae8420a1d799a799daf660fb385393ed20dcd4717d7a19d9509
+    .claude/skills/dandi-compute-report/apm.yml: sha256:be9f17507cf43094336f9e1d08554f14e4eea2a2a314bd837855f41960fbfcea
   source: local
   local_path: ./skills/dandi-compute-report
-  content_hash: sha256:459c966e694e6a3165d6d25556b9b76c49c94804e85848f046fc8d9a4fb525a5
+  content_hash: sha256:962fc5a94f12233bd60b9b4edb89f42723a0e0fb5b022ea2895ba485f44bddb2
   declared_license: MIT
 deployments:
 - kind: project-relative
@@ -86,7 +86,7 @@ deployments:
   owners:
   - ./skills/dandi-compute-debug
   active_owner: ./skills/dandi-compute-debug
-  content_hash: sha256:b1664a6b584124ccc0172ef8dd7620f98229b430d917850ff868d4ac88cafa12
+  content_hash: sha256:8e021f3ecec5c218c100e669e53221055dafdd0c0e1f71da6d480a2dc5071c90
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/dandi-compute-debug/apm.yml
@@ -95,7 +95,7 @@ deployments:
   owners:
   - ./skills/dandi-compute-debug
   active_owner: ./skills/dandi-compute-debug
-  content_hash: sha256:d39c7f2507454db6ad9c6a341e3d460a2533f81ed892177590b1529e427e0308
+  content_hash: sha256:8fb38c48ff53cabf57d1ade3179d5219ec415a2ba0cf01ab3680675002d4aad4
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/dandi-compute-debug/reference/pipeline.md
@@ -167,7 +167,7 @@ deployments:
   owners:
   - ./skills/dandi-compute-report
   active_owner: ./skills/dandi-compute-report
-  content_hash: sha256:2dd20c36141a0e689366f9e857b6387661b4f63528a5faa3dd445dc0a5d477ed
+  content_hash: sha256:658673d984b0dae8420a1d799a799daf660fb385393ed20dcd4717d7a19d9509
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/dandi-compute-report/apm.yml
@@ -176,7 +176,7 @@ deployments:
   owners:
   - ./skills/dandi-compute-report
   active_owner: ./skills/dandi-compute-report
-  content_hash: sha256:840ec6c4499163bd0278a61d049b9176d17c377ec3413a8ced8f4eb83ee8ebb3
+  content_hash: sha256:be9f17507cf43094336f9e1d08554f14e4eea2a2a314bd837855f41960fbfcea
 - kind: project-relative
   target: claude
   value: .claude/skills/dandi-compute-debug
@@ -194,7 +194,7 @@ deployments:
   owners:
   - ./skills/dandi-compute-debug
   active_owner: ./skills/dandi-compute-debug
-  content_hash: sha256:b1664a6b584124ccc0172ef8dd7620f98229b430d917850ff868d4ac88cafa12
+  content_hash: sha256:8e021f3ecec5c218c100e669e53221055dafdd0c0e1f71da6d480a2dc5071c90
 - kind: project-relative
   target: claude
   value: .claude/skills/dandi-compute-debug/apm.yml
@@ -203,7 +203,7 @@ deployments:
   owners:
   - ./skills/dandi-compute-debug
   active_owner: ./skills/dandi-compute-debug
-  content_hash: sha256:d39c7f2507454db6ad9c6a341e3d460a2533f81ed892177590b1529e427e0308
+  content_hash: sha256:8fb38c48ff53cabf57d1ade3179d5219ec415a2ba0cf01ab3680675002d4aad4
 - kind: project-relative
   target: claude
   value: .claude/skills/dandi-compute-debug/reference/pipeline.md
@@ -275,7 +275,7 @@ deployments:
   owners:
   - ./skills/dandi-compute-report
   active_owner: ./skills/dandi-compute-report
-  content_hash: sha256:2dd20c36141a0e689366f9e857b6387661b4f63528a5faa3dd445dc0a5d477ed
+  content_hash: sha256:658673d984b0dae8420a1d799a799daf660fb385393ed20dcd4717d7a19d9509
 - kind: project-relative
   target: claude
   value: .claude/skills/dandi-compute-report/apm.yml
@@ -284,4 +284,4 @@ deployments:
   owners:
   - ./skills/dandi-compute-report
   active_owner: ./skills/dandi-compute-report
-  content_hash: sha256:840ec6c4499163bd0278a61d049b9176d17c377ec3413a8ced8f4eb83ee8ebb3
+  content_hash: sha256:be9f17507cf43094336f9e1d08554f14e4eea2a2a314bd837855f41960fbfcea
