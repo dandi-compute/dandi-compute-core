@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=DANDI-Compute-LFP
+#SBATCH --job-name=dc-LFP
 #SBATCH --output={{ log_directory }}/job-%j_slurm.log
 #SBATCH --mem=16GB
 #SBATCH --cpus-per-task=1

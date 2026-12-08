@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=DANDI-Backup-Priority-Blobs
+#SBATCH --job-name=dc-Backup-Priority-Blobs
 #SBATCH --partition mit_preemptable
 #SBATCH --requeue
 #SBATCH --mem=1GB

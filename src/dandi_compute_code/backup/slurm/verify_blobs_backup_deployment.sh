@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=DANDI-Verify-Blobs
+#SBATCH --job-name=dc-Verify-Blobs
 #SBATCH --partition mit_preemptable
 #SBATCH --requeue
 #SBATCH --mem=1GB
@@ -11,7 +11,7 @@
 
 # Daily check that every blob head is on its assigned partition (partitions.json) and nowhere else.
 # dandi-compute-runner's `launcher/backup.sh verify-blobs` submits it each morning, after the nightly
-# blob array, as DANDI-Verify-Blobs. It exits non-zero (with a loud ALERT) when a head is missing from
+# blob array, as dc-Verify-Blobs. It exits non-zero (with a loud ALERT) when a head is missing from
 # its assigned partition or misplaced on another one, and the runner's Check backup workflow emails the
 # failure with the log's tail. Nothing is deleted here; misplaced copies are removed by hand with
 # `dandicompute backup cleanup-misplaced-blobs [--apply]` (see docs/backup.md).

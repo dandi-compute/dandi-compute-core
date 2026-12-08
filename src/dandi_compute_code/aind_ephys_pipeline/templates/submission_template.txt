@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=AIND-Ephys-Pipeline
+#SBATCH --job-name=dc-AIND-Ephys-Pipeline
 #SBATCH --output={{ log_directory }}/job-%j_slurm.log
 #SBATCH --mem=1GB
 #SBATCH --cpus-per-task 1

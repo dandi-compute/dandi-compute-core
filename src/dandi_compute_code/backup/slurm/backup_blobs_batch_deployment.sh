@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=DANDI-Backup-Blobs
+#SBATCH --job-name=dc-Backup-Blobs
 #SBATCH --partition mit_preemptable
 #SBATCH --requeue
 #SBATCH --array 0-15%4
