@@ -13,7 +13,9 @@ with these tab-separated columns:
 - ``source``: ``live`` when recorded as it was made, ``log`` when recovered from a task's log by
   ``backfill_blob_copies``.
 
-Nothing about repeats is stored, so a backfill can come at any time. ``report_blob_copies`` orders each
+A task copies a blob at most once, so two rows of one blob by one job are one copy recorded twice:
+the report keeps one of them, the ``live`` one when there is one. Nothing about repeats is stored, so a
+backfill can come at any time. ``report_blob_copies`` orders each
 blob's copies and explains every copy after the first by what the other ledgers say happened in between:
 
 - ``checksum-deleted {time}``: the checksum verification deleted the copy before as not matching the
@@ -32,6 +34,7 @@ import os
 import pathlib
 import re
 import subprocess
+import typing
 
 import beartype
 
@@ -127,22 +130,30 @@ def _file_size(path: str | pathlib.Path, /) -> str:
 
 
 @beartype.beartype
+def _write_rows(
+    *, stream: typing.BinaryIO, path: pathlib.Path, columns: tuple[str, ...], rows: list[dict[str, str]]
+) -> None:
+    """Append rows to a stream opened on ``path`` for appending and locked, after the header or a cut-short write."""
+    end = stream.seek(0, os.SEEK_END)
+    text = ""
+    if end == 0:
+        text = "\t".join(columns) + "\n"
+    else:
+        with path.open(mode="rb") as reader:
+            reader.seek(end - 1)
+            if reader.read(1) != b"\n":
+                text = "\n"
+    text += "".join("\t".join(" ".join(row[column].split()) for column in columns) + "\n" for row in rows)
+    stream.write(text.encode("utf-8"))
+
+
+@beartype.beartype
 def _append_rows(*, path: pathlib.Path, columns: tuple[str, ...], rows: list[dict[str, str]]) -> None:
     """Append rows under a lock, after the header when the file is new and a newline if a write was cut short."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open(mode="ab") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
-        end = stream.seek(0, os.SEEK_END)
-        text = ""
-        if end == 0:
-            text = "\t".join(columns) + "\n"
-        else:
-            with path.open(mode="rb") as reader:
-                reader.seek(end - 1)
-                if reader.read(1) != b"\n":
-                    text = "\n"
-        text += "".join("\t".join(" ".join(row[column].split()) for column in columns) + "\n" for row in rows)
-        stream.write(text.encode("utf-8"))
+        _write_rows(stream=stream, path=path, columns=columns, rows=rows)
 
 
 @beartype.beartype
@@ -174,17 +185,18 @@ def copy_and_record(*, command: str, ledger_path: pathlib.Path | None = None) ->
     """
     Run an s5cmd command, pass its output on as it comes, and record each blob it reports copying.
 
-    Returns the command's exit status.
+    A copy is recorded before its line is passed on, so a copy whose line is in the task's log is already
+    in the ledger, and ``backfill_blob_copies`` does not add it again. Returns the command's exit status.
     """
     copied_after = datetime.datetime.now(tz=datetime.timezone.utc)
     process = subprocess.Popen(
         command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", bufsize=1
     )
     for line in process.stdout:
-        print(line, end="", flush=True)
         copy = parse_copy_line(line)
         if copy is not None:
             record_blob_copy(key=copy[0], local_path=copy[1], copied_after=copied_after, ledger_path=ledger_path)
+        print(line, end="", flush=True)
     status = process.wait()
     return status
 
@@ -215,9 +227,22 @@ def backfill_blob_copies(*, log_directory: pathlib.Path | None = None, ledger_pa
     """
     log_directory = log_directory or BACKUP_LOG_DIRECTORY
     ledger_path = ledger_path or BLOB_COPIES_PATH
-    held = set()
-    if ledger_path.exists():
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    # The ledger stays locked from reading what it holds to appending, so a running task's own record of a
+    # copy (which it makes before the copy's line reaches its log) lands either before this reads the
+    # ledger or after it appends, never in between, where it would be added again from the log.
+    with ledger_path.open(mode="ab") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
         held = {(row["key"], row["job"]) for row in _read_rows(ledger_path, columns=_COLUMNS)}
+        rows = _logged_copies(log_directory=log_directory, held=held)
+        if rows:
+            _write_rows(stream=stream, path=ledger_path, columns=_COLUMNS, rows=rows)
+    return len(rows)
+
+
+@beartype.beartype
+def _logged_copies(*, log_directory: pathlib.Path, held: set[tuple[str, str]]) -> list[dict[str, str]]:
+    """The copies the blob backup's task logs name that are not in ``held``, as ledger rows."""
     logs = []
     for path in log_directory.iterdir():
         match = _BLOB_LOG_NAME.fullmatch(path.name)
@@ -250,9 +275,7 @@ def backfill_blob_copies(*, log_directory: pathlib.Path | None = None, ledger_pa
                         "source": "log",
                     }
                 )
-    if rows:
-        _append_rows(path=ledger_path, columns=_COLUMNS, rows=rows)
-    return len(rows)
+    return rows
 
 
 @beartype.beartype
@@ -283,6 +306,18 @@ def _explain(*, previous: dict[str, str], row: dict[str, str], deletions: list) 
     if previous["size"] and row["size"] and previous["size"] != row["size"]:
         return f"size-changed {previous['size']} {row['size']}"
     return UNEXPLAINED
+
+
+@beartype.beartype
+def _distinct_copies(path: pathlib.Path, /) -> list[dict[str, str]]:
+    """The ledger's rows, one per blob and job, the ``live`` one where a backfill also added it from the log."""
+    copies: dict[tuple[str, str], dict[str, str]] = {}
+    for row in _read_rows(path, columns=_COLUMNS):
+        held = copies.setdefault((row["key"], row["job"]), row)
+        if held["source"] != "live" and row["source"] == "live":
+            copies[(row["key"], row["job"])] = row
+    rows = list(copies.values())
+    return rows
 
 
 @beartype.beartype
@@ -319,7 +354,8 @@ def report_blob_copies(
     copies = window_copies = 0
     window_keys = set()
     first = None
-    for row in _read_rows(ledger_path, columns=_COLUMNS):
+    ledger_rows = _distinct_copies(ledger_path)
+    for row in ledger_rows:
         copies += 1
         key = row["key"]
         if key in seen:
@@ -333,10 +369,9 @@ def report_blob_copies(
             window_keys.add(key)
 
     by_key = collections.defaultdict(list)
-    if repeated:
-        for row in _read_rows(ledger_path, columns=_COLUMNS):
-            if row["key"] in repeated:
-                by_key[row["key"]].append(row)
+    for row in ledger_rows:
+        if row["key"] in repeated:
+            by_key[row["key"]].append(row)
     deletions = _read_deletions(keys=repeated, paths=(checksum_ledger_path, not_in_bucket_path))
 
     later_copies = []

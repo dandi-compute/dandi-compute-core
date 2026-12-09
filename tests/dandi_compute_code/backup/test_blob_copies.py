@@ -113,6 +113,25 @@ def test_report_explains_each_later_copy(paths: dict[str, pathlib.Path]) -> None
 
 
 @pytest.mark.ai_generated
+def test_report_counts_a_copy_recorded_live_and_from_the_log_once(paths: dict[str, pathlib.Path]) -> None:
+    # As on 2026-12-09, when the backfill read the ledger just before a running task recorded a copy, then
+    # read the task's log, which by then named it, and added it again.
+    started, copied, backfilled = _now(days=1.7), _now(days=0.1), _now(days=0.09)
+    paths["ledger"].write_text(
+        _HEADER
+        + _row(after=_now(days=0.12), before=copied, key=_KEY_A, job="32010471_9")
+        + _row(after=started, before=backfilled, key=_KEY_A, job="32010471_9", source="log")
+        + _row(after=started, before=backfilled, key=_KEY_B, job="32010471_9", source="log")
+    )
+
+    report = _report(paths)
+
+    assert report.recent_unexplained == 0
+    assert "holds 2 copies of 2 distinct blobs" in report.text
+    assert "No blob was ever copied more than once." in report.text
+
+
+@pytest.mark.ai_generated
 def test_report_counts_an_older_unexplained_copy_without_failing(paths: dict[str, pathlib.Path]) -> None:
     paths["ledger"].write_text(
         _HEADER
