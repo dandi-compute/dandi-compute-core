@@ -84,6 +84,9 @@ while [ $# -gt 0 ]; do
     shift
 done
 echo "partial" > "$output"
+if [ -n "${STUB_CORE_LIMIT_FILE_PATH:-}" ]; then
+    ulimit -c > "$STUB_CORE_LIMIT_FILE_PATH"
+fi
 if [ -n "${STUB_RUN_STARTED_FILE_PATH:-}" ]; then
     touch "$STUB_RUN_STARTED_FILE_PATH"
     sleep 60
@@ -293,6 +296,25 @@ def test_successful_run_keeps_its_output_and_uploads_the_capsule(capsule: _Capsu
     ]
     calls = [_mask_pid(call) for call in capsule.calls()]
     assert calls == expected_calls
+
+
+@pytest.mark.ai_generated
+def test_rendered_script_turns_off_core_dumps_before_any_setup(tmp_path) -> None:
+    script = _render(tmp_path)
+
+    assert "ulimit -c 0" in script
+    assert script.index("ulimit -c 0") < script.index("trap upload_capsule EXIT")
+
+
+@_requires_bash
+@pytest.mark.ai_generated
+@pytest.mark.usefixtures("core_dumps_allowed")
+def test_pipeline_runs_without_core_dumps(capsule: _Capsule, tmp_path: pathlib.Path) -> None:
+    core_limit_file_path = tmp_path / "core_limit.txt"
+    result = capsule.run(STUB_CORE_LIMIT_FILE_PATH=str(core_limit_file_path))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert core_limit_file_path.read_text() == "0\n"
 
 
 @_requires_bash

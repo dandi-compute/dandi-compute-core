@@ -276,6 +276,7 @@ def test_submission_script_stops_nextflow_and_uploads_logs_when_it_cannot_be_req
 # Stands in for a run that finishes, leaving the outputs a 1.5.0 release publishes.
 _COMPLETING_NEXTFLOW_STUB = """#!/bin/bash
 echo "$NXF_SYNTAX_PARSER" > "$STUB_RECORD_DIRECTORY/nextflow_syntax_parser"
+ulimit -c > "$STUB_RECORD_DIRECTORY/nextflow_core_limit"
 mkdir -p "$RESULTS_PATH/nwb" "$RESULTS_PATH/nextflow" "$RESULTS_PATH/visualization" "$RESULTS_PATH/postprocessed"
 echo trace > "$RESULTS_PATH/nextflow/trace.txt"
 echo provenance > "$RESULTS_PATH/provenance.json"
@@ -319,6 +320,17 @@ def test_submission_script_runs_nextflow_with_the_syntax_parser_the_pipeline_is_
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert (capsule["records"] / "nextflow_syntax_parser").read_text() == "v1\n"
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.usefixtures("core_dumps_allowed")
+def test_submission_script_runs_nextflow_without_core_dumps(capsule: dict[str, pathlib.Path]) -> None:
+    """A core dump would land in the capsule's logs/ folder, where Nextflow runs, and be uploaded."""
+    completed = _run_to_completion(capsule=capsule)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert (capsule["records"] / "nextflow_core_limit").read_text() == "0\n"
 
 
 # Records each argument on its own line, so a quoted argument holding spaces reads back whole.

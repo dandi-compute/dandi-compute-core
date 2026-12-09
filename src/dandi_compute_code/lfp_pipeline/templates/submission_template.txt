@@ -6,6 +6,9 @@
 #SBATCH --partition=mit_preemptable
 #SBATCH --time=48:00:00
 
+# A crash must not leave a core dump in the capsule, where the upload would pick it up.
+ulimit -c 0
+
 # Every step runs inside the LFP image with Apptainer, the upload included. Nothing is taken from an
 # environment on the cluster. Every capsule of a version runs the same image, kept in the shared cache.
 IMAGE_FILE_PATH="{{ image_file_path }}"
