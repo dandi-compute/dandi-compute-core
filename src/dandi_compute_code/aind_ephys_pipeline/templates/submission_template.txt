@@ -8,6 +8,10 @@
 #SBATCH --signal=B:USR1@600
 #SBATCH --requeue
 
+# A crash must not leave a core dump in the capsule, where the upload would pick it up. Nextflow
+# runs from the capsule's logs/ folder, and every file there is uploaded.
+ulimit -c 0
+
 NWB_FILE_PATH="{{ nwb_file_path }}"
 DATA_PATH="{{ data_path }}"
 

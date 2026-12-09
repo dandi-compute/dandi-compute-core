@@ -1,5 +1,6 @@
 import json
 import pathlib
+import typing
 
 import pytest
 
@@ -15,6 +16,18 @@ def base_directory(tmp_path: pathlib.Path) -> pathlib.Path:
     for subdirectory_name in ("processing", "work"):
         (directory / subdirectory_name).mkdir(parents=True)
     return directory
+
+
+@pytest.fixture
+def core_dumps_allowed() -> typing.Iterator[None]:
+    """Lets the processes a test starts write core dumps, so a script that turns them off can be seen to."""
+    resource = pytest.importorskip("resource")
+    soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_CORE)
+    if hard_limit == 0:
+        pytest.skip("The hard limit on core dumps is zero.")
+    resource.setrlimit(resource.RLIMIT_CORE, (hard_limit, hard_limit))
+    yield
+    resource.setrlimit(resource.RLIMIT_CORE, (soft_limit, hard_limit))
 
 
 @pytest.fixture
