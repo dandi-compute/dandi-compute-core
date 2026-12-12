@@ -2,7 +2,7 @@
 #SBATCH --job-name=dc-Backup-Blobs
 #SBATCH --partition mit_preemptable
 #SBATCH --requeue
-#SBATCH --array 0-15%4
+#SBATCH --array 0-15
 #SBATCH --mem=1GB
 #SBATCH --cpus-per-task 1
 #SBATCH --time=48:00:00
@@ -26,20 +26,16 @@
 #   12 hours was never mirrored (on 2026-11-21 the partial-download cleanup removed about 148 TB of
 #   such files from partition 001). dandi-compute-runner submits this array every day at 22:00, but
 #   not while any task of a job with the same name is pending or running, so each task now runs for up
-#   to 48 hours and the next array is submitted at the first 22:00 after the whole array ends (see the
-#   throttle below).
+#   to 48 hours and the next array is submitted at the first 22:00 after the whole array ends.
 #   Preemption still kills a task's downloads in flight: the requeued task starts again from its
 #   first prefix, and what it was downloading is downloaded again from zero.
 #
-# NOTE on the throttle (`%4` on `--array`):
-#   At most 4 of the 16 tasks run at once. The others stay pending and start as earlier ones finish.
-#   All 16 downloading together saturated the shared bandwidth. dandi-compute-runner still submits no
-#   array while any task of a job with the same name is pending or running, so one array now spans
-#   up to four rounds of tasks, each of up to 48 hours, before the next is submitted. Tasks that find
-#   little to copy finish early and free their slot.
-#   SLURM starts array tasks in ascending index order, so tasks 10-15 (storage partition 002) start
-#   last, in the third and fourth rounds. That only delays them within an array. Every task still runs
-#   once per array, and the runner waits for all of them, so the order is left as is.
+# NOTE on concurrency (no `%N` on `--array`):
+#   All 16 tasks run at once. From 2026-12-08 to 12-12 the array ran with `%4`, to ease bandwidth
+#   contention. Each running task then copied no faster than with all 16 running (about 5-14 MB/s on
+#   partition 001, against about 16 MB/s on 2026-12-03 to 05), so the mirror gained about 4 TB a day
+#   instead of 11-15. That is less than the bucket grows, and one array took four days instead of two.
+#   Before throttling it again, check that each task's rate rises when fewer run.
 #
 #   The per-task `--output`/`--error` logs (one file per array task) make any future failure visible.
 #   The log directory must exist before submission; create it once with:
