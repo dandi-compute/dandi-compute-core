@@ -13,6 +13,9 @@ from ._checksums import _BUCKET, S3Object, _local_blob_paths, is_checksum_cache,
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, ZARR_HEAD_TO_PARTITION
 from ._utils import _deploy_subprocess
 
+# How many blobs one `s5cmd run` downloads at once. One task downloaded about 10 MB/s with one blob at a time.
+S5CMD_WORKERS = 8
+
 
 def backup_dandi_nonblobs() -> None:
     backup_directory = MIRROR_ROOT / "001" / "s3dandiarchive"
@@ -39,15 +42,19 @@ def backup_dandi_blobs(task_id: int, /) -> None:
     Copy each blob of the head ``task_id`` that the mirror lacks, or holds at another size than the bucket's.
 
     Each of the head's 256 prefixes is listed anonymously, about one request per 1000 blobs, and compared
-    with the mirror by size. Only the blobs to copy are handed to ``s5cmd run``, so a prefix the mirror
-    already holds whole costs no s5cmd at all. ``s5cmd cp --if-size-differ`` sent one HEAD request for every
-    blob of the bucket, every day, for the few it then copied.
+    with the mirror by size. ``s5cmd cp --if-size-differ`` sent one HEAD request for every blob of the bucket,
+    every day, for the few it then copied.
+
+    The blobs to copy from every prefix go to one ``s5cmd run`` once the walk ends, which downloads
+    ``S5CMD_WORKERS`` of them at once. A run per prefix held about one new blob each, so a task downloaded one
+    blob at a time and waited on each large one before listing the next prefix.
     """
     partition = BLOBS_HEAD_TO_PARTITION[task_id]
     blobs_backup_directory = _blobs_directory(partition=partition)
 
     top_blob_hexcode = f"{task_id:01x}"
-    listed = to_copy = 0
+    listed = 0
+    blobs: list[tuple[str, pathlib.Path]] = []
     for sub_blob_hexcode_1 in range(16):
         for sub_blob_hexcode_2 in range(16):
             blob_subdirectory = f"{top_blob_hexcode}{sub_blob_hexcode_1:01x}{sub_blob_hexcode_2:01x}"
@@ -59,16 +66,15 @@ def backup_dandi_blobs(task_id: int, /) -> None:
                 _copy_prefix_with_s5cmd_comparison(prefix_directory)
                 continue
 
-            blobs = _blobs_to_copy(s3_objects=s3_objects, prefix_directory=prefix_directory)
             listed += len(s3_objects)
-            to_copy += len(blobs)
-            if blobs:
-                copy_blobs(blobs, description=f"blobs/{blob_subdirectory}/")
+            blobs.extend(_blobs_to_copy(s3_objects=s3_objects, prefix_directory=prefix_directory))
         print(
             f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} listed through {top_blob_hexcode}{sub_blob_hexcode_1:01x}f:"
-            f" {listed} blobs in the bucket, {to_copy} of them missing from the mirror or of another size",
+            f" {listed} blobs in the bucket, {len(blobs)} of them missing from the mirror or of another size",
             flush=True,
         )
+    if blobs:
+        copy_blobs(blobs, description=f"blobs/{top_blob_hexcode}/")
 
 
 @beartype.beartype
@@ -95,6 +101,9 @@ def copy_blobs(blobs: list[tuple[str, pathlib.Path]], /, *, description: str) ->
     """
     Copy these blobs with one ``s5cmd run``, which prints ``cp s3://... <path>`` for each, as ``cp`` does.
 
+    It downloads ``S5CMD_WORKERS`` blobs at once rather than s5cmd's default of 256, to bound what one task
+    puts on the network and on the partition's disks.
+
     Without ``--if-size-differ`` its ``cp`` sends no HEAD request, and a source without a wildcard is not
     listed either.
     """
@@ -103,7 +112,7 @@ def copy_blobs(blobs: list[tuple[str, pathlib.Path]], /, *, description: str) ->
             source = shlex.quote(f"s3://{_BUCKET}/{key}")
             command_file.write(f"cp --raw {source} {shlex.quote(str(blob_path))}\n")
         command_file.flush()
-        command = f"s5cmd run {command_file.name}"
+        command = f"s5cmd --numworkers {S5CMD_WORKERS} run {command_file.name}"
         # Flushed first, so that each command comes before its output.
         print(f"{command}  # {len(blobs)} blobs of {description}", flush=True)
         copy_and_record(command=command)
