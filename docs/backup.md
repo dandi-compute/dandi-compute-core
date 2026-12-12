@@ -56,8 +56,11 @@ its head's lock, which a task SLURM has just killed may still hold, and fails if
 
 Each task decides what to copy itself. It lists each of its head's 256 prefixes in the bucket anonymously.
 That takes about one request per 1000 blobs. It then compares the size of each listed blob with the mirror's
-copy. Only the blobs the mirror lacks, or holds at another size, go to one `s5cmd run` per prefix. A prefix
-the mirror already holds whole does not start s5cmd at all. s5cmd still prints a `cp s3://... <path>` line
+copy. Once all 256 prefixes are listed, the blobs the mirror lacks, or holds at another size, go to one
+`s5cmd run`, which downloads 8 of them at once (`S5CMD_WORKERS`). A head the mirror already holds whole does
+not start s5cmd at all. Until December 2026 each prefix had its own `s5cmd run`. With about one new blob per
+prefix, a task then downloaded one blob at a time, at about 10 MB/s, and a large blob held up the rest of the
+walk for hours. s5cmd still prints a `cp s3://... <path>` line
 for each blob it copies, and still downloads into a temporary file. Until December 2026 the task ran
 `s5cmd cp --if-size-differ` on each prefix instead. That sends a HEAD request for every blob in the bucket,
 close to a million a day, to copy a few hundred. When a prefix cannot be listed, the task still copies that

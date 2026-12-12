@@ -18,8 +18,11 @@ _FAKE_S5CMD = """#!/usr/bin/env python3
 import os, pathlib, shlex, sys
 with open(os.environ["S5CMD_CALLS"], "a") as calls:
     calls.write(shlex.join(sys.argv[1:]) + "\\n")
-if sys.argv[1] == "run":
-    for line in pathlib.Path(sys.argv[2]).read_text().splitlines():
+arguments = sys.argv[1:]
+while arguments[0].startswith("--"):
+    arguments = arguments[2:]
+if arguments[0] == "run":
+    for line in pathlib.Path(arguments[1]).read_text().splitlines():
         _, _, source, destination = shlex.split(line)
         path = pathlib.Path(destination)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +95,7 @@ def test_only_missing_and_resized_blobs_are_copied(mirror, tmp_path, monkeypatch
 
     assert len(listed) == 256
     calls = _s5cmd_calls(tmp_path)
-    assert [call[0] for call in calls] == ["run"]
+    assert [call[2] for call in calls] == ["run"]
     output = capsys.readouterr().out
     copied = sorted(line.split()[1] for line in output.splitlines() if line.startswith("cp "))
     assert copied == [f"s3://dandiarchive/{resized}", f"s3://dandiarchive/{missing}"]
@@ -103,6 +106,19 @@ def test_only_missing_and_resized_blobs_are_copied(mirror, tmp_path, monkeypatch
     ledger_keys = sorted(line.split("\t")[2] for line in (tmp_path / "blob_copies.tsv").read_text().splitlines()[1:])
     assert ledger_keys == [resized, missing]
     assert "listed through 2ff: 3 blobs in the bucket, 2 of them missing from the mirror or of another size" in output
+
+
+@pytest.mark.ai_generated
+def test_blobs_of_every_prefix_go_to_one_run_with_bounded_workers(mirror, tmp_path, monkeypatch):
+    keys = [f"blobs/{prefix}/666/{prefix}66666-new" for prefix in ("200", "2ab", "2ff")]
+    list_s3_objects, _ = _bucket({key: 5 for key in keys})
+    monkeypatch.setattr(_dandi, "list_s3_objects", list_s3_objects)
+
+    backup_dandi_blobs(_HEAD)
+
+    calls = _s5cmd_calls(tmp_path)
+    assert [call[:3] for call in calls] == [["--numworkers", str(_dandi.S5CMD_WORKERS), "run"]]
+    assert all((mirror / key.removeprefix("blobs/")).stat().st_size == 5 for key in keys)
 
 
 @pytest.mark.ai_generated
