@@ -12,7 +12,8 @@
 # Copies the blobs of qualifying AIND assets that the mirror does not hold yet, so their job capsules need not
 # wait for the daily blob array, which can take two days to reach them. It copies nothing the mirror holds,
 # so it can run often and while the blob array runs. If both copy the same blob at once, each downloads it into
-# its own temporary file and the second rename wins. The ledger of blob copies then shows the repeat.
+# its own temporary file and the second rename wins. The ledger of blob copies then shows the repeat, which its
+# report explains as a `priority-race`.
 
 source /etc/profile.d/modules.sh  # When run via crontab, this is needed to load the modules
 module load miniforge

@@ -278,6 +278,9 @@ copy after the first by what happened in between:
 - `not-in-bucket-deleted {time}` or `not-in-bucket-gone {time}`: the copy before was deleted, or went, from
   the mirror as no longer in the bucket, and the blob came back.
 - `size-changed {before} {now}`: the copy before had another size, so the blob changed in the bucket.
+- `priority-race {job}`: the priority blob backup (job `{job}`) and a task of the blob array copied it at
+  overlapping times. Each found the blob missing before the other's copy was in place. The priority backup
+  runs while the array does by design, so this is expected now and then.
 - `unexplained`: none of those.
 
 It says how many blobs were copied ever and in the window, and how many more than once, with examples, and
