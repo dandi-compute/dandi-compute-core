@@ -254,6 +254,37 @@ one is, which the runner's Check backup workflow emails about.
 Until a blob is first found missing from the bucket the record does not exist, and the check reports that
 nothing is pending and exits 0, but it still exits 2 when the record's directory is missing.
 
+## Evicting blobs
+
+The bucket outgrows the cluster. Heads 0–9 alone hold about 93% of partition 001. So the mirror keeps the blobs
+that are used and lets the rest go ([#431](https://github.com/dandi-compute/dandi-compute-core/issues/431)).
+
+`dandicompute backup evict` (run by `slurm/evict_blobs_deployment.sh`) ranks every blob of each partition's
+heads, mirrored or not, by its bytes sent over the last 52 weeks divided by its size. The use comes from
+[dandi/access-summaries](https://github.com/dandi/access-summaries), joined to blobs through
+[dandi-cache/content-id-to-usage-dandiset-path](https://github.com/dandi-cache/content-id-to-usage-dandiset-path).
+The summaries count use by path, so a path's use goes to its newest blob, not to the older versions of the asset.
+If the summaries hold fewer than 100,000 used paths, the download likely went wrong. Then it stops and plans
+nothing.
+
+The room for blobs is the target (`--target`, 90%) of the partition, less what else it holds (zarr, the Nextflow
+cache). The plan keeps blobs uploaded in the last 90 days (`--grace`) and the qualifying AIND and LFP content
+IDs, whatever their use. Then it keeps the highest scores, strictly by rank, until that room is spent. A mirrored
+blob outside it is to be evicted. A blob not mirrored yet is to be skipped.
+
+The plan replaces `/orcd/data/dandi/001/backup/eviction_plan.tsv`, a line per blob to evict or skip with its
+partition, size, upload time, bytes sent and score. The blob backup copies none of them. A prefix it cannot
+list is copied whole only when the plan holds none of its blobs. A blob a later plan no longer lists, because it
+is used again, is copied back.
+
+Then, on each partition over the trigger (`--trigger`, 92%), it deletes the blobs to evict, least used first,
+until the partition is at the target. Each deletion takes the blob's cached checksum too, and is appended to
+`/orcd/data/dandi/001/backup/evicted.tsv` (`time event key path size job`). A blob whose copy is gone, or is
+not of the planned size, is left alone. The report of blob copies explains a copy that follows an eviction as
+`evicted {time}`.
+
+`--dry` writes the plan to `eviction_plan.dry-run.tsv` beside the real one instead, and deletes nothing.
+
 ## The ledger of blob copies
 
 The blob backup copies a blob only when the mirror has no copy of the bucket's size, so each blob should be
