@@ -23,6 +23,8 @@ blob's copies and explains every copy after the first by what the other ledgers 
 - ``not-in-bucket-deleted {time}`` or ``not-in-bucket-gone {time}``: the copy before was deleted, or went,
   from the mirror as no longer in the bucket, and the blob came back (``not_in_bucket.tsv``).
 - ``size-changed {before} {now}``: the copy before had another size, so the blob changed in the bucket.
+- ``priority-race {job}``: the priority blob backup (``{job}``, a job without an array task) and a task of the
+  blob array copied it at overlapping times. Each found it missing before the other's copy was in place.
 - ``unexplained``: none of those.
 """
 
@@ -45,6 +47,7 @@ BLOB_COPIES_PATH = pathlib.Path("/orcd/data/dandi/001/backup/blob_copies.tsv")
 BLOB_COPY_REPEATS_PATH = pathlib.Path("/orcd/data/dandi/001/backup/blob_copy_repeats.tsv")
 BACKUP_LOG_DIRECTORY = pathlib.Path("/orcd/data/dandi/001/backup/logs")
 UNEXPLAINED = "unexplained"
+PRIORITY_RACE = "priority-race"
 
 _COLUMNS = ("copied_after", "copied_before", "key", "job", "size", "source")
 _REPEAT_COLUMNS = (
@@ -305,7 +308,22 @@ def _explain(*, previous: dict[str, str], row: dict[str, str], deletions: list) 
             return label
     if previous["size"] and row["size"] and previous["size"] != row["size"]:
         return f"size-changed {previous['size']} {row['size']}"
+    priority_jobs = [copy["job"] for copy in (previous, row) if copy["job"].isdigit()]
+    array_jobs = [copy["job"] for copy in (previous, row) if "_" in copy["job"]]
+    if len(priority_jobs) == 1 and len(array_jobs) == 1 and _overlap(first=previous, second=row):
+        return f"{PRIORITY_RACE} {priority_jobs[0]}"
     return UNEXPLAINED
+
+
+@beartype.beartype
+def _overlap(*, first: dict[str, str], second: dict[str, str]) -> bool:
+    """Whether two copies' times overlap, taking a missing bound as open."""
+    first_after, first_before = parse_time(first["copied_after"]), parse_time(first["copied_before"])
+    second_after, second_before = parse_time(second["copied_after"]), parse_time(second["copied_before"])
+    starts_in_time = first_after is None or second_before is None or first_after <= second_before
+    ends_in_time = second_after is None or first_before is None or second_after <= first_before
+    overlap = starts_in_time and ends_in_time
+    return overlap
 
 
 @beartype.beartype

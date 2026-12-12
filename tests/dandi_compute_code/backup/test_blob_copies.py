@@ -132,6 +132,43 @@ def test_report_counts_a_copy_recorded_live_and_from_the_log_once(paths: dict[st
 
 
 @pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("array_after", "array_before", "expected_explanation", "expected_unexplained"),
+    [
+        # As on 2026-12-10: priority job 32437533 copied the blob from 21:47 to 05:08, and array task
+        # 32316583_3 copied it from 22:53 to 01:16, each having found it missing.
+        (0.50, 0.40, "priority-race 32437533", 0),
+        # The array copied it again well after the priority copy was in place.
+        (0.10, 0.05, "unexplained", 1),
+    ],
+)
+def test_report_explains_a_race_with_the_priority_backup(
+    paths: dict[str, pathlib.Path],
+    array_after: float,
+    array_before: float,
+    expected_explanation: str,
+    expected_unexplained: int,
+) -> None:
+    paths["ledger"].write_text(
+        _HEADER
+        + _row(after=_now(days=0.55), before=_now(days=0.30), key=_KEY_A, job="32437533", size="22940412363")
+        + _row(
+            after=_now(days=array_after),
+            before=_now(days=array_before),
+            key=_KEY_A,
+            job="32316583_3",
+            size="22940412363",
+        )
+    )
+
+    report = _report(paths)
+
+    explanations = [line.split("\t")[7] for line in paths["repeats"].read_text().splitlines()[1:]]
+    assert explanations == [expected_explanation]
+    assert report.recent_unexplained == expected_unexplained
+
+
+@pytest.mark.ai_generated
 def test_report_counts_an_older_unexplained_copy_without_failing(paths: dict[str, pathlib.Path]) -> None:
     paths["ledger"].write_text(
         _HEADER
