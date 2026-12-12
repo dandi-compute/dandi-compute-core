@@ -254,6 +254,27 @@ one is, which the runner's Check backup workflow emails about.
 Until a blob is first found missing from the bucket the record does not exist, and the check reports that
 nothing is pending and exits 0, but it still exits 2 when the record's directory is missing.
 
+## Planning evictions
+
+The bucket outgrows the cluster: heads 0–9 alone hold about 93% of partition 001. So the mirror is to keep the
+blobs that are used and let the rest go ([#431](https://github.com/dandi-compute/dandi-compute-core/issues/431)).
+For now this is only planned. Nothing is deleted, and the blob backup still copies everything.
+
+`dandicompute backup eviction-plan` (run by `slurm/plan_eviction.sh`) ranks every blob of each partition's
+heads, mirrored or not, by its bytes sent over the last 52 weeks divided by its size. The use comes from
+[dandi/access-summaries](https://github.com/dandi/access-summaries), joined to blobs through
+[dandi-cache/content-id-to-usage-dandiset-path](https://github.com/dandi-cache/content-id-to-usage-dandiset-path).
+The summaries count use by path, so a path's use goes to its newest blob, not to the older versions of the asset.
+
+The room for blobs is the target (`--target`, 90%) of the partition, less what else it holds (zarr, the Nextflow
+cache). The plan keeps blobs uploaded in the last 90 days (`--grace`) and the qualifying AIND and LFP content
+IDs, whatever their use. Then it keeps the highest scores, strictly by rank, until that room is spent. A mirrored
+blob outside it is to be evicted. A blob not mirrored yet is to be skipped, so that it is never copied only to
+be evicted. Evicting is to start only once a partition is over the trigger (`--trigger`, 92%).
+
+The plan goes to `/orcd/data/dandi/001/backup/eviction_plan.tsv`, a line per blob to evict or skip with its
+partition, size, upload time, bytes sent and score. Each partition's totals and lowest kept score are printed.
+
 ## The ledger of blob copies
 
 The blob backup copies a blob only when the mirror has no copy of the bucket's size, so each blob should be

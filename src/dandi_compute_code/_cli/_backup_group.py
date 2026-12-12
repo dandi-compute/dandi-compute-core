@@ -15,6 +15,8 @@ from ..backup import (
     backup_priority_blobs,
     cleanup_misplaced_dandi_blobs,
     compose_check_email,
+    describe_plan,
+    plan_eviction,
     report_blob_copies,
     report_pending_deletions,
     update_display,
@@ -65,6 +67,32 @@ def _backup_blobs(task_id: int) -> None:
     Backup DANDI blob directories correspond to the `task_id`.
     """
     backup_dandi_blobs(task_id)
+
+
+# dandicompute backup eviction-plan
+@_backup_group.command(name="eviction-plan")
+@click.option("--target", type=float, default=0.90, show_default=True, help="Share of each partition to stay under.")
+@click.option(
+    "--trigger", type=float, default=0.92, show_default=True, help="Share of a partition over which evicting starts."
+)
+@click.option("--grace", type=float, default=90.0, show_default=True, help="Days a new blob is kept whatever its use.")
+@click.option("--weeks", type=int, default=52, show_default=True, help="Weeks of usage that rank the blobs.")
+@click.option(
+    "--output",
+    type=click.Path(dir_okay=False, path_type=pathlib.Path),
+    default=None,
+    help="Where to write the blobs to evict or skip. Defaults to eviction_plan.tsv beside the backup's ledgers.",
+)
+def _backup_eviction_plan(target: float, trigger: float, grace: float, weeks: int, output: pathlib.Path | None) -> None:
+    """
+    Plan which mirrored blobs to evict, and which never to copy, to keep each partition under the target.
+
+    Ranks every blob of a partition's heads by its bytes sent over its size, from dandi/access-summaries.
+    Deletes nothing.
+    """
+    plans = plan_eviction(target=target, trigger=trigger, grace_days=grace, weeks=weeks, output=output)
+    for plan in plans:
+        click.echo(describe_plan(plan))
 
 
 # dandicompute backup priority-blobs
