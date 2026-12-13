@@ -262,7 +262,7 @@ that are used and lets the rest go ([#431](https://github.com/dandi-compute/dand
 ### Policy
 
 Each partition is kept at 90% of its disk. When a partition passes 92%, blobs are evicted until it is back at 90%.
-The blobs evicted first are the largest, the least used and those around the longest. In order:
+The blobs evicted first are the largest, the least used and have been around the longest. In order:
 
 1. **New blobs get in for free.** A blob uploaded in the last 6 months (182 days, `--grace`) is kept whatever its
    use.
