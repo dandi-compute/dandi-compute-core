@@ -335,6 +335,10 @@ plans nothing.
 The room for blobs is the target (`--target`, 90%) of the partition, less what else it holds (mostly the Nextflow
 cache). The ranking is strict. Once a blob does not fit, no blob ranked below it is kept, even a smaller one.
 
+An embargoed blob is never copied (see the blob backup above), so it takes none of that room. Each blob not
+mirrored is asked for anonymously with one HEAD request, 16 at a time. Those the bucket refuses are left out of
+the plan, and each partition's totals count them separately.
+
 The plan replaces `/orcd/data/dandi/001/backup/eviction_plan.tsv`, a line per blob to evict or skip with its
 partition, size, upload time, accesses and score. The blob backup copies none of them. A prefix it cannot
 list is copied whole only when the plan holds none of its blobs. A blob a later plan no longer lists, because it

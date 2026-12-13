@@ -217,6 +217,7 @@ def test_plan_eviction_writes_the_blobs_to_evict_and_skip(
     monkeypatch.setattr(_eviction, "MIRROR_ROOT", mirror_root)
     monkeypatch.setattr(_eviction, "BLOBS_HEAD_TO_PARTITION", {0: "001"})
     monkeypatch.setattr(_eviction, "list_s3_objects", list_s3_objects)
+    monkeypatch.setattr(_eviction, "is_embargoed", lambda key: False)
     # 30 of 50 bytes are the three mirrored blobs; a target of 60% leaves them 30 - 20 = 10 bytes.
     monkeypatch.setattr(_eviction, "partition_disk", lambda partition: (50, 50))
     output = tmp_path / "eviction_plan.tsv"
@@ -333,3 +334,49 @@ def test_evict_blobs_leaves_a_partition_under_its_trigger_and_a_resized_copy(
     assert path.exists()
     assert ledger.read_text() == "time\tevent\tkey\tpath\tsize\tjob\n"
     assert (evictions[0].evicted, evictions[0].gone, evictions[0].resized) == (0, expected_gone, expected_resized)
+
+
+@pytest.mark.ai_generated
+def test_plan_eviction_gives_no_room_to_embargoed_blobs(tmp_path, monkeypatch) -> None:
+    mirror_root = tmp_path / "mirror"
+    blobs = mirror_root / "001" / "s3dandiarchive" / "blobs"
+    mirrored = blobs / "000" / "111" / "used"
+    mirrored.parent.mkdir(parents=True)
+    mirrored.write_bytes(b"x" * 10)
+    bucket = {"blobs/000/111/used": 10, "blobs/000/222/embargoed": 10, "blobs/000/333/public": 10}
+
+    def list_s3_objects(prefix):
+        return [
+            S3Object(key=key, size=size, etag="0" * 32, last_modified=_OLD)
+            for key, size in bucket.items()
+            if key.startswith(prefix)
+        ]
+
+    asked = []
+
+    def is_embargoed(key):
+        asked.append(key)
+        return key == "blobs/000/222/embargoed"
+
+    monkeypatch.setattr(_eviction, "MIRROR_ROOT", mirror_root)
+    monkeypatch.setattr(_eviction, "BLOBS_HEAD_TO_PARTITION", {0: "001"})
+    monkeypatch.setattr(_eviction, "list_s3_objects", list_s3_objects)
+    monkeypatch.setattr(_eviction, "is_embargoed", is_embargoed)
+    # 10 of 30 bytes used, all the mirrored blob: at 70% that leaves 21 bytes, room for two blobs but not three.
+    monkeypatch.setattr(_eviction, "partition_disk", lambda partition: (10, 30))
+    output = tmp_path / "eviction_plan.tsv"
+
+    plans = plan_eviction(
+        target=0.7,
+        small_bytes=1,
+        output=output,
+        asset_accesses={("000123", "used.nwb"): 1000},
+        usage_paths={"used": ("000123", "used.nwb")},
+        pinned=set(),
+    )
+
+    assert sorted(asked) == ["blobs/000/222/embargoed", "blobs/000/333/public"]
+    assert _names(plans[0].kept) == ["public", "used"]
+    assert _names(plans[0].embargoed) == ["embargoed"]
+    assert output.read_text().splitlines()[1:] == []
+    assert "Embargoed, never copied and given no room: 1 blobs" in describe_plan(plans[0])
