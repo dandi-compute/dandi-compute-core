@@ -78,15 +78,20 @@ def _backup_blobs(task_id: int) -> None:
 @click.option(
     "--trigger", type=float, default=0.92, show_default=True, help="Share of a partition over which evicting starts."
 )
-@click.option("--grace", type=float, default=90.0, show_default=True, help="Days a new blob is kept whatever its use.")
-@click.option("--weeks", type=int, default=52, show_default=True, help="Weeks of usage that rank the blobs.")
+@click.option("--grace", type=float, default=182.0, show_default=True, help="Days a new blob is kept whatever its use.")
+@click.option(
+    "--weeks",
+    type=int,
+    default=None,
+    help="Weeks of usage that rank the blobs. Every week of the summaries by default.",
+)
 @click.option(
     "--dry",
     is_flag=True,
     default=False,
     help="Only plan, to eviction_plan.dry-run.tsv beside the plan the backup reads. Deletes nothing.",
 )
-def _backup_evict(target: float, trigger: float, grace: float, weeks: int, dry: bool) -> None:
+def _backup_evict(target: float, trigger: float, grace: float, weeks: int | None, dry: bool) -> None:
     """
     Keep each partition under the target by evicting its least used blobs.
 

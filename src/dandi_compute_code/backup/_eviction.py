@@ -2,11 +2,12 @@
 Which blobs the mirror keeps, evicts or never copies, to stay under a target share of each partition.
 
 The bucket outgrows the cluster, so the mirror keeps the blobs that are used. Each partition's heads are
-ranked over every blob in the bucket, mirrored or not, by how many times over their size they were sent in
-the last ``weeks`` weeks (from dandi/access-summaries). Blobs uploaded less than ``grace_days`` ago and blobs
-the pipelines need (``pinned``) are kept first, then the highest scores, oldest last, until the room the target
-leaves for blobs is spent. A mirrored blob outside the kept set is to be evicted, and one not mirrored yet is to
-be skipped, so that it is never copied only to be evicted.
+ranked over every blob in the bucket, mirrored or not, by how many times over their size they were sent over
+all the weeks dandi/access-summaries holds, or the last ``weeks`` weeks. Blobs uploaded less than
+``grace_days`` ago and blobs the pipelines need (``pinned``) are kept first. Then the most used are kept, and
+among equally used blobs the newest, until the room the target leaves for blobs is spent. So the less used
+and the older a blob is, the sooner it goes. A mirrored blob outside the kept set is to be evicted, and one not
+mirrored yet is to be skipped, so that it is never copied only to be evicted.
 
 The plan replaces ``EVICTION_PLAN_PATH``, and the blob backup copies none of its blobs. ``evict_blobs`` then
 deletes the blobs to evict of each partition over the trigger, least used first, until the partition is at the
@@ -87,9 +88,11 @@ class PartitionPlan:
 
 
 @beartype.beartype
-def load_asset_usage(*, since: datetime.date, url: str = ACCESS_SUMMARIES_URL) -> dict[tuple[str, str], int]:
+def load_asset_usage(
+    *, since: datetime.date | None = None, url: str = ACCESS_SUMMARIES_URL
+) -> dict[tuple[str, str], int]:
     """
-    The bytes sent of each asset since ``since``, by (Dandiset, path), from dandi/access-summaries.
+    The bytes sent of each asset since ``since``, or ever, by (Dandiset, path), from dandi/access-summaries.
 
     Each Dandiset's ``by_asset_per_week.tsv`` has a row per week and a column per asset path. The archive is
     streamed, one member at a time, as it is about 56 MB compressed.
@@ -110,7 +113,7 @@ def load_asset_usage(*, since: datetime.date, url: str = ACCESS_SUMMARIES_URL) -
 
 @beartype.beartype
 def _weekly_usage(
-    *, dandiset_id: str, lines: collections.abc.Iterable[str], since: datetime.date
+    *, dandiset_id: str, lines: collections.abc.Iterable[str], since: datetime.date | None
 ) -> dict[tuple[str, str], int]:
     reader = csv.reader(lines, delimiter="\t")
     header = next(reader, None)
@@ -123,7 +126,7 @@ def _weekly_usage(
             week = datetime.date.fromisoformat(row[0])
         except (IndexError, ValueError):
             continue
-        if week < since:
+        if since is not None and week < since:
             continue
         for column, value in enumerate(row[1 : len(paths) + 1]):
             if value and value != "0":
@@ -266,8 +269,8 @@ def plan_eviction(
     *,
     target: float = 0.90,
     trigger: float = 0.92,
-    grace_days: float = 90.0,
-    weeks: int = 52,
+    grace_days: float = 182.0,
+    weeks: int | None = None,
     output: pathlib.Path | None = None,
     asset_usage: dict[tuple[str, str], int] | None = None,
     usage_paths: dict[str, tuple[str, str]] | None = None,
@@ -277,9 +280,9 @@ def plan_eviction(
     Plan, for each partition, which mirrored blobs to evict and which blobs never to copy. Deletes nothing.
 
     Writes every blob to evict or skip to ``output`` (``EVICTION_PLAN_PATH`` by default), one per line, with
-    its partition, size, upload time, bytes sent in the window and score. ``asset_usage``, ``usage_paths`` and
-    ``pinned`` default to the archive's use over the last ``weeks`` weeks, the paths it is counted under, and
-    the content IDs the pipelines qualify.
+    its partition, size, upload time, bytes sent and score. ``asset_usage`` defaults to the archive's use over
+    every week the summaries hold, or the last ``weeks`` weeks. ``usage_paths`` defaults to the paths that use
+    is counted under, and ``pinned`` to the content IDs the pipelines qualify.
     """
     # Imported here: the queue package imports this one, through the partitions spec, while it loads.
     from ..queue._fetch_qualifying_aind_content_ids import _fetch_qualifying_aind_content_ids
@@ -287,10 +290,11 @@ def plan_eviction(
 
     now = datetime.datetime.now(tz=datetime.timezone.utc)
     if asset_usage is None:
-        asset_usage = load_asset_usage(since=(now - datetime.timedelta(weeks=weeks)).date())
+        since = None if weeks is None else (now - datetime.timedelta(weeks=weeks)).date()
+        asset_usage = load_asset_usage(since=since)
         if len(asset_usage) < MINIMUM_USED_PATHS:
             message = (
-                f"Only {len(asset_usage):,} asset paths were used in the last {weeks} weeks, fewer than "
+                f"Only {len(asset_usage):,} asset paths were used, fewer than "
                 f"{MINIMUM_USED_PATHS:,}. The usage download is likely incomplete, so nothing is planned."
             )
             raise RuntimeError(message)

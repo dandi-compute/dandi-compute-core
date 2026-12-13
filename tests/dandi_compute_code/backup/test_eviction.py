@@ -105,7 +105,8 @@ def test_rank_partition_keeps_everything_that_fits() -> None:
 
 
 @pytest.mark.ai_generated
-def test_load_asset_usage_sums_the_weeks_since(tmp_path) -> None:
+@pytest.mark.parametrize(("since", "expected"), [(datetime.date(2025, 1, 1), 42), (None, 1042)])
+def test_load_asset_usage_sums_the_weeks_since(tmp_path, since, expected) -> None:
     table = "week_start\tsub-1/a.nwb\tsub-2/b.nwb\n2024-01-01\t1000\t7\n2025-06-02\t30\t0\n2025-06-09\t12\t0\n"
     archive = tmp_path / "content.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
@@ -114,9 +115,12 @@ def test_load_asset_usage_sums_the_weeks_since(tmp_path) -> None:
         member.size = len(data)
         tar.addfile(member, io.BytesIO(data))
 
-    usage = load_asset_usage(since=datetime.date(2025, 1, 1), url=archive.as_uri())
+    usage = load_asset_usage(since=since, url=archive.as_uri())
 
-    assert usage == {("000123", "sub-1/a.nwb"): 42}
+    expected_usage = {("000123", "sub-1/a.nwb"): expected}
+    if since is None:
+        expected_usage[("000123", "sub-2/b.nwb")] = 7
+    assert usage == expected_usage
 
 
 @pytest.mark.ai_generated
