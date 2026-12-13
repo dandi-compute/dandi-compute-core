@@ -267,7 +267,7 @@ The summaries count use by path, so a path's use goes to its newest blob, not to
 If the summaries hold fewer than 100,000 used paths, the download likely went wrong. Then it stops and plans
 nothing.
 
-The room for blobs is the target (`--target`, 90%) of the partition, less what else it holds (zarr, the Nextflow
+The room for blobs is the target (`--target`, 90%) of the partition, less what else it holds (mostly the Nextflow
 cache). The plan keeps blobs uploaded in the last 90 days (`--grace`) and the qualifying AIND and LFP content
 IDs, whatever their use. Then it keeps the highest scores, strictly by rank, until that room is spent. A mirrored
 blob outside it is to be evicted. A blob not mirrored yet is to be skipped.

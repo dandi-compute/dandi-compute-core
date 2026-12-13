@@ -73,7 +73,7 @@ class PartitionPlan:
     partition: str
     size_bytes: int
     used_bytes: int
-    #: What the partition holds besides mirrored blobs: zarr, the Nextflow cache, logs.
+    #: What the partition holds besides mirrored blobs, mostly the Nextflow hot cache.
     other_bytes: int
     #: What the target leaves for blobs.
     budget_bytes: int
