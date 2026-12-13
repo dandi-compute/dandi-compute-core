@@ -7,6 +7,7 @@ import signal
 import click
 
 from ..backup import (
+    EVICTION_PLAN_PATH,
     REHASH_DAYS,
     backfill_blob_copies,
     backup_dandi_blobs,
@@ -15,6 +16,10 @@ from ..backup import (
     backup_priority_blobs,
     cleanup_misplaced_dandi_blobs,
     compose_check_email,
+    describe_eviction,
+    describe_plan,
+    evict_blobs,
+    plan_eviction,
     report_blob_copies,
     report_pending_deletions,
     update_display,
@@ -65,6 +70,46 @@ def _backup_blobs(task_id: int) -> None:
     Backup DANDI blob directories correspond to the `task_id`.
     """
     backup_dandi_blobs(task_id)
+
+
+# dandicompute backup evict
+@_backup_group.command(name="evict")
+@click.option("--target", type=float, default=0.90, show_default=True, help="Share of each partition to stay under.")
+@click.option(
+    "--trigger", type=float, default=0.92, show_default=True, help="Share of a partition over which evicting starts."
+)
+@click.option("--grace", type=float, default=182.0, show_default=True, help="Days a new blob is kept whatever its use.")
+@click.option(
+    "--small",
+    type=int,
+    default=1_000_000_000,
+    show_default=True,
+    help="Bytes under which a blob is kept whatever its use.",
+)
+@click.option(
+    "--dry",
+    is_flag=True,
+    default=False,
+    help="Only plan, to eviction_plan.dry-run.tsv beside the plan the backup reads. Deletes nothing.",
+)
+def _backup_evict(target: float, trigger: float, grace: float, small: int, dry: bool) -> None:
+    """
+    Keep each partition under the target by evicting its largest, oldest, least used blobs.
+
+    Scores every blob of a partition's heads by its size times its age over its accesses, from
+    dandi/access-summaries, and writes the plan the blob backup reads, which keeps the highest scores off the
+    mirror. Then, on each partition over the trigger, deletes those blobs, highest score first, until the
+    partition is at the target.
+    """
+    output = EVICTION_PLAN_PATH.with_name("eviction_plan.dry-run.tsv") if dry else None
+    plans = plan_eviction(target=target, trigger=trigger, grace_days=grace, small_bytes=small, output=output)
+    for plan in plans:
+        click.echo(describe_plan(plan))
+    if dry:
+        click.echo(f"Dry run: wrote {output} and deleted nothing.")
+        return
+    for eviction in evict_blobs(plans=plans, target=target):
+        click.echo(describe_eviction(eviction))
 
 
 # dandicompute backup priority-blobs

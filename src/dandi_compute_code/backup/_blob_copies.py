@@ -25,6 +25,8 @@ blob's copies and explains every copy after the first by what the other ledgers 
   bucket (a ``deleted`` event of ``checksum_mismatches.tsv``).
 - ``not-in-bucket-deleted {time}`` or ``not-in-bucket-gone {time}``: the copy before was deleted, or went,
   from the mirror as no longer in the bucket, and the blob came back (``not_in_bucket.tsv``).
+- ``evicted {time}``: the copy before was deleted to keep its partition under its target share of disk,
+  and a later eviction plan no longer kept it off the mirror (``evicted.tsv``).
 - ``size-changed {before} {now}``: the copy before had another size, so the blob changed in the bucket.
 - ``priority-race {job}``: the priority blob backup (``{job}``, a job without an array task) and a task of the
   blob array copied it at overlapping times, from finding it missing to copying it. Each found it missing
@@ -45,6 +47,7 @@ import typing
 import beartype
 
 from ._checksums import LEDGER_PATH
+from ._evicted import EVICTED_COLUMNS, EVICTED_PATH
 from ._not_in_bucket import NOT_IN_BUCKET_RECORD_PATH
 
 BLOB_COPIES_PATH = pathlib.Path("/orcd/data/dandi/001/backup/blob_copies.tsv")
@@ -73,6 +76,7 @@ _NOT_IN_BUCKET_COLUMNS = ("time", "event", "key", "path", "job")
 _DELETION_LABELS = (
     (_CHECKSUM_LEDGER_COLUMNS, {"deleted": "checksum-deleted"}),
     (_NOT_IN_BUCKET_COLUMNS, {"deleted": "not-in-bucket-deleted", "gone": "not-in-bucket-gone"}),
+    (EVICTED_COLUMNS, {"evicted": "evicted"}),
 )
 _COPY_PREFIX = "s3://dandiarchive/"
 # Both the current and the pre-rename job name, so task logs written before the ``dc-`` rename that
@@ -296,8 +300,8 @@ def _logged_copies(*, log_directory: pathlib.Path, held: set[tuple[str, str]]) -
 
 
 @beartype.beartype
-def _read_deletions(*, keys: set[str], paths: tuple[pathlib.Path, pathlib.Path]) -> dict[str, list]:
-    """Each of these blobs' deletions from the mirror, as (time, label), oldest first, from both ledgers."""
+def _read_deletions(*, keys: set[str], paths: tuple[pathlib.Path, pathlib.Path, pathlib.Path]) -> dict[str, list]:
+    """Each of these blobs' deletions from the mirror, as (time, label), oldest first, from every ledger."""
     deletions = collections.defaultdict(list)
     for path, (columns, labels) in zip(paths, _DELETION_LABELS):
         if not path.exists():
@@ -365,6 +369,7 @@ def report_blob_copies(
     ledger_path: pathlib.Path | None = None,
     checksum_ledger_path: pathlib.Path | None = None,
     not_in_bucket_path: pathlib.Path | None = None,
+    evicted_path: pathlib.Path | None = None,
     repeats_path: pathlib.Path | None = None,
 ) -> BlobCopiesReport:
     """
@@ -376,6 +381,7 @@ def report_blob_copies(
     ledger_path = ledger_path or BLOB_COPIES_PATH
     checksum_ledger_path = checksum_ledger_path or LEDGER_PATH
     not_in_bucket_path = not_in_bucket_path or NOT_IN_BUCKET_RECORD_PATH
+    evicted_path = evicted_path or EVICTED_PATH
     if not ledger_path.exists():
         report = BlobCopiesReport(text=f"No ledger of blob copies at {ledger_path} yet.", recent_unexplained=0)
         return report
@@ -404,7 +410,7 @@ def report_blob_copies(
     for row in ledger_rows:
         if row["key"] in repeated:
             by_key[row["key"]].append(row)
-    deletions = _read_deletions(keys=repeated, paths=(checksum_ledger_path, not_in_bucket_path))
+    deletions = _read_deletions(keys=repeated, paths=(checksum_ledger_path, not_in_bucket_path, evicted_path))
 
     later_copies = []
     for key, rows in by_key.items():
