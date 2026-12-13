@@ -6,6 +6,7 @@ newly qualifies for the AIND ephys pipeline can wait that long before a job caps
 only the qualifying blobs the mirror does not hold yet, to where ``resolve_blob_path`` will look for them.
 """
 
+import datetime
 import pathlib
 import urllib.error
 import xml.etree.ElementTree
@@ -43,9 +44,10 @@ def backup_priority_blobs(*, content_ids: list[str] | None = None) -> int:
     if content_ids is None:
         content_ids = _fetch_qualifying_aind_content_ids()
 
-    blobs: list[tuple[str, pathlib.Path]] = []
+    blobs: list[tuple[str, pathlib.Path, datetime.datetime]] = []
     not_listed = not_in_bucket = 0
     for content_id in sorted(content_ids):
+        check_started = datetime.datetime.now(tz=datetime.timezone.utc)
         blob_path = resolve_blob_path(content_id=content_id)
         if blob_path.is_file():
             continue
@@ -60,7 +62,7 @@ def backup_priority_blobs(*, content_ids: list[str] | None = None) -> int:
             print(f"[NOT IN BUCKET] s3://{_BUCKET}/{key}", flush=True)
             not_in_bucket += 1
             continue
-        blobs.append((key, blob_path))
+        blobs.append((key, blob_path, check_started))
 
     print(
         f"{len(content_ids)} qualifying AIND blobs: {len(blobs)} missing from the mirror to copy,"

@@ -6,7 +6,10 @@ be copied once, ever. As it copies, it appends one line per blob to the ledger (
 with these tab-separated columns:
 
 - ``copied_after`` and ``copied_before``: when it was copied, in UTC. For a copy recorded as it was
-  made, that is the start of the s5cmd command that copied it and the moment s5cmd reported it.
+  made, that is when the backup found the blob missing and the moment s5cmd reported it. A task finds a
+  blob missing when it starts listing the blob's prefix (the blob array) or checking the blob (the priority
+  blob backup), and only copies it once every prefix or blob is checked, maybe hours later. Copies recorded
+  before 0.13.20, and those of a prefix that could not be listed, start at the s5cmd command instead.
 - ``key``: the blob's key in the bucket, ``blobs/...``.
 - ``job``: the SLURM array job and task, ``{array job}_{task}``, or ``manual``.
 - ``size``: the size of the local copy once copied, empty when it could not be read.
@@ -24,7 +27,8 @@ blob's copies and explains every copy after the first by what the other ledgers 
   from the mirror as no longer in the bucket, and the blob came back (``not_in_bucket.tsv``).
 - ``size-changed {before} {now}``: the copy before had another size, so the blob changed in the bucket.
 - ``priority-race {job}``: the priority blob backup (``{job}``, a job without an array task) and a task of the
-  blob array copied it at overlapping times. Each found it missing before the other's copy was in place.
+  blob array copied it at overlapping times, from finding it missing to copying it. Each found it missing
+  before the other's copy was in place.
 - ``unexplained``: none of those.
 """
 
@@ -184,20 +188,30 @@ def record_blob_copy(
 
 
 @beartype.beartype
-def copy_and_record(*, command: str, ledger_path: pathlib.Path | None = None) -> int:
+def copy_and_record(
+    *,
+    command: str,
+    ledger_path: pathlib.Path | None = None,
+    found_missing: dict[str, datetime.datetime] | None = None,
+) -> int:
     """
     Run an s5cmd command, pass its output on as it comes, and record each blob it reports copying.
 
     A copy is recorded before its line is passed on, so a copy whose line is in the task's log is already
     in the ledger, and ``backfill_blob_copies`` does not add it again. Returns the command's exit status.
+
+    ``found_missing`` maps a blob's key to when the caller found it missing, which the ledger records as
+    when its copy started. A blob not in it started with the command.
     """
-    copied_after = datetime.datetime.now(tz=datetime.timezone.utc)
+    found_missing = found_missing or {}
+    started = datetime.datetime.now(tz=datetime.timezone.utc)
     process = subprocess.Popen(
         command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", bufsize=1
     )
     for line in process.stdout:
         copy = parse_copy_line(line)
         if copy is not None:
+            copied_after = found_missing.get(copy[0], started)
             record_blob_copy(key=copy[0], local_path=copy[1], copied_after=copied_after, ledger_path=ledger_path)
         print(line, end="", flush=True)
     status = process.wait()

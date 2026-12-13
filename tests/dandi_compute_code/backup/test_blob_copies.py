@@ -169,6 +169,83 @@ def test_report_explains_a_race_with_the_priority_backup(
 
 
 @pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("previous_job", "expected_explanation"),
+    [
+        # As in the Check backup email of 2026-12-13. Priority job 32732909 (dc-Backup-Priority-Blobs) found
+        # the blob missing at 05:43:57 and copied it by 13:24:09. Array task 32316583_14, which ran without a
+        # requeue from 04:49, copied it from 10:53:12 to 14:09:55. The rows are those the email read.
+        ("32732909", "priority-race 32732909"),
+        # The same rows with two array tasks stay unexplained.
+        ("32316583_13", "unexplained"),
+    ],
+)
+def test_report_explains_the_priority_race_of_2026_12_12(
+    paths: dict[str, pathlib.Path], previous_job: str, expected_explanation: str
+) -> None:
+    key = "blobs/e23/409/e2340969-2c88-4480-92a5-5685f5d58127"
+    paths["ledger"].write_text(
+        _HEADER
+        + _row(
+            after="2026-12-12T05:43:57Z", before="2026-12-12T13:24:09Z", key=key, job=previous_job, size="63462072773"
+        )
+        + _row(
+            after="2026-12-12T10:53:12Z", before="2026-12-12T14:09:55Z", key=key, job="32316583_14", size="63462072773"
+        )
+    )
+
+    _report(paths, days=36500.0)
+
+    repeats = [line.split("\t") for line in paths["repeats"].read_text().splitlines()[1:]]
+    assert [(row[3], row[7], row[8]) for row in repeats] == [("32316583_14", expected_explanation, previous_job)]
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("array_found_missing", "expected_explanation"),
+    [
+        # The array task listed the prefix at 06:00 and its run reached the blob at 14:00. The priority
+        # copy (07:00 to 08:00) landed in between, so the array's copy, recorded from 06:00, overlaps it.
+        ("2026-12-12T06:00:00Z", "priority-race 32732909"),
+        # Listed after the priority copy was in place, the array should have found it.
+        ("2026-12-12T09:00:00Z", "unexplained"),
+    ],
+)
+def test_report_explains_a_priority_copy_between_the_array_s_listing_and_copy(
+    paths: dict[str, pathlib.Path], array_found_missing: str, expected_explanation: str
+) -> None:
+    paths["ledger"].write_text(
+        _HEADER
+        + _row(after="2026-12-12T07:00:00Z", before="2026-12-12T08:00:00Z", key=_KEY_A, job="32732909")
+        + _row(after=array_found_missing, before="2026-12-12T14:00:00Z", key=_KEY_A, job="32316583_14")
+    )
+
+    _report(paths, days=36500.0)
+
+    explanations = [line.split("\t")[7] for line in paths["repeats"].read_text().splitlines()[1:]]
+    assert explanations == [expected_explanation]
+
+
+@pytest.mark.ai_generated
+def test_copy_and_record_records_when_each_blob_was_found_missing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_path = tmp_path / "blob"
+    local_path.write_bytes(b"12345")
+    ledger_path = tmp_path / "ledger.tsv"
+    command = f"echo 'cp s3://dandiarchive/{_KEY_A} {local_path}'; echo 'cp s3://dandiarchive/{_KEY_B} {local_path}'"
+    found = datetime.datetime(2026, 12, 12, 6, tzinfo=datetime.timezone.utc)
+    started = datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0)
+
+    copy_and_record(command=command, ledger_path=ledger_path, found_missing={_KEY_A: found})
+
+    rows = [line.split("\t") for line in ledger_path.read_text().splitlines()[1:]]
+    copied_after = {row[2]: row[0] for row in rows}
+    assert copied_after[_KEY_A] == "2026-12-12T06:00:00Z"
+    assert datetime.datetime.fromisoformat(copied_after[_KEY_B].replace("Z", "+00:00")) >= started
+
+
+@pytest.mark.ai_generated
 def test_report_counts_an_older_unexplained_copy_without_failing(paths: dict[str, pathlib.Path]) -> None:
     paths["ledger"].write_text(
         _HEADER
