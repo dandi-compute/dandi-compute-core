@@ -42,9 +42,9 @@ CONTENT_ID_TO_USAGE_PATH_URL = (
 # Far fewer accessed assets than the summaries hold (about 690,000 in December 2026) means a download went wrong,
 # and every blob would rank as unused.
 MINIMUM_USED_PATHS = 100_000
-# Blobs under 100 MB are about three in four blobs of the bucket but 0.5% of its bytes, about 7 TB (a sample of
+# Blobs under 1 GB are about nine in ten blobs of the bucket but 6% of its bytes, about 90 TB (a sample of
 # 3/256 of the bucket in December 2026), so they are kept whatever their use.
-SMALL_BYTES = 100_000_000
+SMALL_BYTES = 1_000_000_000
 # How many deletions go between two looks at a partition's usage.
 _USAGE_CHECK_EVERY = 50
 

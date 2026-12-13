@@ -266,10 +266,9 @@ The blobs evicted first are the largest, the least used and have been around the
 
 1. **New blobs get in for free.** A blob uploaded in the last 6 months (182 days, `--grace`) is kept whatever its
    use.
-2. **Small blobs get in for free.** A blob under 100 MB (`--small`) is kept whatever its use. Such blobs are about
-   three in four blobs of the bucket but 0.5% of its bytes, about 7 TB.
-3. **Pipeline inputs get in for free.** The qualifying AIND and LFP content IDs are kept whatever their use.
-4. **Every other blob gets a score, and the highest scores are evicted first.** The score is
+2. **Small blobs get in for free.** A blob under 1 GB (`--small`) is kept whatever its use. Such blobs are about
+   nine in ten blobs of the bucket but 6% of its bytes, about 90 TB.
+3. **Every other blob gets a score, and the highest scores are evicted first.** The score is
 
    ```
    score = size in GB × age in years / (1 + accesses)

@@ -82,7 +82,7 @@ def _backup_blobs(task_id: int) -> None:
 @click.option(
     "--small",
     type=int,
-    default=100_000_000,
+    default=1_000_000_000,
     show_default=True,
     help="Bytes under which a blob is kept whatever its use.",
 )
