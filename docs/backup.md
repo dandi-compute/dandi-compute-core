@@ -283,10 +283,13 @@ evicted, highest score first. A blob not mirrored yet is never copied.
 
 ### Why this score
 
-The score is the disk a blob has taken, in GB-years, per time it was used. Keeping a blob costs its size for as
-long as it is kept, and what that buys is its use. So evicting the highest scores frees the most room for the
-least use lost. The `+ 1` keeps the score finite for a blob never accessed, which then ranks by its size and age
-alone.
+The score weighs what a blob costs against what it gives back. A blob costs more the bigger it is and the longer
+it has sat on disk. It gives back each time someone downloads or views it. A high score means a lot of disk for
+little use, so those blobs go first.
+
+For example, a 100 GB blob uploaded 4 years ago and never accessed scores 100 × 4 / 1 = 400. The same blob
+accessed 99 times scores 100 × 4 / 100 = 4, so it stays far longer. The `+ 1` is there so that a blob never
+accessed still gets a score, and those blobs are then ranked by size and age alone.
 
 It was checked against a sample of the bucket in December 2026: 12,812 blobs (19.1 TB, about 1.3% of the bucket),
 of which 664 (13.2 TB) are old and large enough to be scored.
