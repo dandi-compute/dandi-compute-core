@@ -296,8 +296,11 @@ of which 664 (13.2 TB) are old and large enough to be scored.
 - **Accesses decide most of the order.** The rank correlation of the score is 0.82 with fewer accesses, 0.31 with
   age and 0.26 with size. Size and age order the blobs that are used alike.
 - **The first blobs to go are large, old and never accessed.** About 31% of the scored bytes were never accessed.
-  Nearly all of them (251 of 253 blobs, 4.0 of 4.1 TB) are not tied to any current asset path in either
-  dandi-cache mapping, so they are earlier versions of assets or assets since removed.
+  Nearly all of them (251 of 253 blobs, 4.0 of 4.1 TB) are tied to no asset path in either dandi-cache
+  mapping. Of those, 186 (3.0 TB, a median 5.2 years old) are public and in none of the archive's 2,044
+  readable version manifests, drafts and published versions alike. So no version of any Dandiset uses them. The
+  other 65 (1.0 TB) cannot be read anonymously, so they are most likely in embargoed Dandisets, whose use the
+  summaries cannot count either.
   Evicting the top 5%, 10% or 20% of the scored bytes takes 6, 13 and 33 blobs, with a median size of 80 to 118 GB
   and a median age of 5 years. None of them was ever accessed. Bringing partition 001 from 93% to 90% takes about
   5% of its scored bytes.
