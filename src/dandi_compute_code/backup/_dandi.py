@@ -12,6 +12,7 @@ import beartype
 
 from ._blob_copies import copy_and_record
 from ._checksums import _BUCKET, _BUCKET_URL, S3Object, _local_blob_paths, is_checksum_cache, list_s3_objects
+from ._evicted import EVICTION_PLAN_PATH, read_excluded_keys
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, S5CMD, ZARR_HEAD_TO_PARTITION
 from ._utils import _deploy_subprocess
 
@@ -50,12 +51,18 @@ def backup_dandi_blobs(task_id: int, /) -> None:
     The blobs to copy from every prefix go to one ``s5cmd run`` once the walk ends, which downloads
     ``S5CMD_WORKERS`` of them at once. A run per prefix held about one new blob each, so a task downloaded one
     blob at a time and waited on each large one before listing the next prefix.
+
+    The blobs the eviction plan keeps off the mirror are not copied. A prefix that cannot be listed is
+    copied as s5cmd compares it only when the plan holds none of its blobs, and is otherwise left for the
+    next run.
     """
     partition = BLOBS_HEAD_TO_PARTITION[task_id]
     blobs_backup_directory = _blobs_directory(partition=partition)
+    excluded = read_excluded_keys(EVICTION_PLAN_PATH)
+    excluded_prefixes = {key.split("/")[1] for key in excluded}
 
     top_blob_hexcode = f"{task_id:01x}"
-    listed = 0
+    listed = kept_off = 0
     blobs: list[tuple[str, pathlib.Path, datetime.datetime]] = []
     for sub_blob_hexcode_1 in range(16):
         for sub_blob_hexcode_2 in range(16):
@@ -65,17 +72,27 @@ def backup_dandi_blobs(task_id: int, /) -> None:
             try:
                 s3_objects = list_s3_objects(prefix=f"blobs/{blob_subdirectory}/")
             except (urllib.error.URLError, TimeoutError, ConnectionError, xml.etree.ElementTree.ParseError) as error:
+                if blob_subdirectory in excluded_prefixes:
+                    print(f"[NOT LISTED] blobs/{blob_subdirectory}/: {error}; left for the next run", flush=True)
+                    continue
                 print(f"[NOT LISTED] blobs/{blob_subdirectory}/: {error}; copying it as s5cmd compares it", flush=True)
                 _copy_prefix_with_s5cmd_comparison(prefix_directory)
                 continue
 
             listed += len(s3_objects)
+            kept_off += sum(s3_object.key in excluded for s3_object in s3_objects)
             blobs.extend(
-                _blobs_to_copy(s3_objects=s3_objects, prefix_directory=prefix_directory, found_missing=listing_started)
+                _blobs_to_copy(
+                    s3_objects=s3_objects,
+                    prefix_directory=prefix_directory,
+                    found_missing=listing_started,
+                    excluded=excluded,
+                )
             )
         print(
             f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} listed through {top_blob_hexcode}{sub_blob_hexcode_1:01x}f:"
-            f" {listed} blobs in the bucket, {len(blobs)} of them missing from the mirror or of another size",
+            f" {listed} blobs in the bucket, {len(blobs)} of them missing from the mirror or of another size,"
+            f" {kept_off} kept off it by the eviction plan",
             flush=True,
         )
     if blobs:
@@ -84,12 +101,21 @@ def backup_dandi_blobs(task_id: int, /) -> None:
 
 @beartype.beartype
 def _blobs_to_copy(
-    *, s3_objects: list[S3Object], prefix_directory: pathlib.Path, found_missing: datetime.datetime
+    *,
+    s3_objects: list[S3Object],
+    prefix_directory: pathlib.Path,
+    found_missing: datetime.datetime,
+    excluded: frozenset[str],
 ) -> list[tuple[str, pathlib.Path, datetime.datetime]]:
-    """The key, local path and ``found_missing`` of each listed blob the mirror lacks, or holds at another size."""
+    """
+    The key, local path and ``found_missing`` of each listed blob the mirror lacks, or holds at another size,
+    that is not ``excluded``.
+    """
     local_blob_paths = _local_blob_paths(prefix_directory)
     blobs = []
     for s3_object in s3_objects:
+        if s3_object.key in excluded:
+            continue
         blob_path = local_blob_paths.get(s3_object.key)
         if blob_path is not None:
             try:

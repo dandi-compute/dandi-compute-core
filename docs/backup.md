@@ -261,6 +261,93 @@ one is, which the runner's Check backup workflow emails about.
 Until a blob is first found missing from the bucket the record does not exist, and the check reports that
 nothing is pending and exits 0, but it still exits 2 when the record's directory is missing.
 
+## Evicting blobs
+
+The bucket outgrows the cluster. Heads 0–9 alone hold about 93% of partition 001. So the mirror keeps the blobs
+that are used and lets the rest go ([#431](https://github.com/dandi-compute/dandi-compute-core/issues/431)).
+
+### Policy
+
+Each partition is kept at 90% of its disk. When a partition passes 92%, blobs are evicted until it is back at 90%.
+The blobs evicted first are the largest, the least used and have been around the longest. In order:
+
+1. **New blobs get in for free.** A blob uploaded in the last 6 months (182 days, `--grace`) is kept whatever its
+   use.
+2. **Small blobs get in for free.** A blob under 1 GB (`--small`) is kept whatever its use. Such blobs are about
+   nine in ten blobs of the bucket but 6% of its bytes, about 90 TB.
+3. **Every other blob gets a score, and the highest scores are evicted first.** The score is
+
+   ```
+   score = size in GB × age in years / (1 + accesses)
+   ```
+
+   Its accesses are how many times its asset was downloaded or viewed, over all the history
+   dandi/access-summaries holds, back to 2021. So doubling a blob's size or its age doubles its score, and a
+   blob accessed 9 times scores a tenth of one never accessed.
+
+The blobs are kept from the lowest score up until the room for blobs is spent. A mirrored blob outside it is
+evicted, highest score first. A blob not mirrored yet is never copied.
+
+### Why this score
+
+The score weighs what a blob costs against what it gives back. A blob costs more the bigger it is and the longer
+it has sat on disk. It gives back each time someone downloads or views it. A high score means a lot of disk for
+little use, so those blobs go first.
+
+For example, a 100 GB blob uploaded 4 years ago and never accessed scores 100 × 4 / 1 = 400. The same blob
+accessed 99 times scores 100 × 4 / 100 = 4, so it stays far longer. The `+ 1` is there so that a blob never
+accessed still gets a score, and those blobs are then ranked by size and age alone.
+
+It was checked against a sample of the bucket in December 2026: 12,812 blobs (19.1 TB, about 1.3% of the bucket),
+of which 664 (13.2 TB) are old and large enough to be scored.
+
+- **The scores spread widely and rarely tie.** They span about five orders of magnitude, from 0.003 to 800, with a
+  median near 1. 663 of the 664 scores are distinct, so the order is decided by the data and not by ties.
+- **Accesses decide most of the order.** The rank correlation of the score is 0.82 with fewer accesses, 0.31 with
+  age and 0.26 with size. Size and age order the blobs that are used alike.
+- **The first blobs to go are large, old and never accessed.** About 31% of the scored bytes were never accessed.
+  Nearly all of them (251 of 253 blobs, 4.0 of 4.1 TB) are tied to no asset path in either dandi-cache
+  mapping. Of those, 186 (3.0 TB, a median 5.2 years old) are public and in none of the archive's 2,044
+  readable version manifests, drafts and published versions alike. So no version of any Dandiset uses them. The
+  other 65 (1.0 TB) cannot be read anonymously, so they are most likely in embargoed Dandisets, whose use the
+  summaries cannot count either.
+  Evicting the top 5%, 10% or 20% of the scored bytes takes 6, 13 and 33 blobs, with a median size of 80 to 118 GB
+  and a median age of 5 years. None of them was ever accessed. Bringing partition 001 from 93% to 90% takes about
+  5% of its scored bytes.
+- **The exact form matters little where the cut falls.** Weighting the accesses by their square root or their
+  square instead evicts the same bytes up to the top 10%, and 82% to 100% of them at the top 25%. Leaving age out keeps 58% to 69% of them, all still
+  never accessed. Counting accesses per GB rather than per blob would instead evict blobs used up to 311 times,
+  since it penalizes large files that are downloaded regularly. So accesses are counted per blob.
+
+### How it works
+
+`dandicompute backup evict` (run every day at 20:00 by `slurm/evict_blobs_deployment.sh`) applies the policy to
+every blob of each partition's heads, mirrored or not. The accesses are the `number_of_downloads` and
+`number_of_views` of each Dandiset's `by_asset.tsv` in
+[dandi/access-summaries](https://github.com/dandi/access-summaries). A count withheld as `<50` counts as 25. A few
+Dandisets' tables have no counts, and an asset of theirs that sent any bytes counts as accessed once. Assets are
+joined to blobs through
+[dandi-cache/content-id-to-usage-dandiset-path](https://github.com/dandi-cache/content-id-to-usage-dandiset-path).
+The summaries count accesses by path, so a path's accesses go to its newest blob, not to the older versions of
+the asset. If fewer than 100,000 assets were ever accessed, the download likely went wrong. Then it stops and
+plans nothing.
+
+The room for blobs is the target (`--target`, 90%) of the partition, less what else it holds (mostly the Nextflow
+cache). The ranking is strict. Once a blob does not fit, no blob ranked below it is kept, even a smaller one.
+
+The plan replaces `/orcd/data/dandi/001/backup/eviction_plan.tsv`, a line per blob to evict or skip with its
+partition, size, upload time, accesses and score. The blob backup copies none of them. A prefix it cannot
+list is copied whole only when the plan holds none of its blobs. A blob a later plan no longer lists, because it
+is used again, is copied back.
+
+Then, on each partition over the trigger (`--trigger`, 92%), it deletes the blobs to evict, highest score first,
+until the partition is at the target. Each deletion takes the blob's cached checksum too, and is appended to
+`/orcd/data/dandi/001/backup/evicted.tsv` (`time event key path size job`). A blob whose copy is gone, or is
+not of the planned size, is left alone. The report of blob copies explains a copy that follows an eviction as
+`evicted {time}`.
+
+`--dry` writes the plan to `eviction_plan.dry-run.tsv` beside the real one instead, and deletes nothing.
+
 ## The ledger of blob copies
 
 The blob backup copies a blob only when the mirror has no copy of the bucket's size, so each blob should be

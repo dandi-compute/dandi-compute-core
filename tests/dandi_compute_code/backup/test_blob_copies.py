@@ -25,7 +25,7 @@ def _row(*, after: str, before: str, key: str, job: str, size: str = "10", sourc
 
 @pytest.fixture
 def paths(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
-    paths = {name: tmp_path / f"{name}.tsv" for name in ("ledger", "checksums", "not_in_bucket", "repeats")}
+    paths = {name: tmp_path / f"{name}.tsv" for name in ("ledger", "checksums", "not_in_bucket", "evicted", "repeats")}
     return paths
 
 
@@ -35,6 +35,7 @@ def _report(paths: dict[str, pathlib.Path], *, days: float = 3.0):
         ledger_path=paths["ledger"],
         checksum_ledger_path=paths["checksums"],
         not_in_bucket_path=paths["not_in_bucket"],
+        evicted_path=paths["evicted"],
         repeats_path=paths["repeats"],
     )
     return report
@@ -110,6 +111,23 @@ def test_report_explains_each_later_copy(paths: dict[str, pathlib.Path]) -> None
     }
     assert report.recent_unexplained == 1
     assert "3 blobs were ever copied more than once, in 3 later copies: 1 unexplained" in report.text
+
+
+@pytest.mark.ai_generated
+def test_report_explains_a_copy_after_an_eviction(paths: dict[str, pathlib.Path]) -> None:
+    first, evicted, second = _now(days=10), _now(days=5), _now(days=1)
+    paths["ledger"].write_text(
+        _HEADER
+        + _row(after=first, before=first, key=_KEY_A, job="1_0")
+        + _row(after=second, before=second, key=_KEY_A, job="2_0")
+    )
+    paths["evicted"].write_text("time\tevent\tkey\tpath\tsize\tjob\n" f"{evicted}\tevicted\t{_KEY_A}\t/p\t10\tmanual\n")
+
+    report = _report(paths)
+
+    explanations = [line.split("\t")[7] for line in paths["repeats"].read_text().splitlines()[1:]]
+    assert explanations == [f"evicted {evicted}"]
+    assert report.recent_unexplained == 0
 
 
 @pytest.mark.ai_generated

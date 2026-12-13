@@ -10,13 +10,36 @@ from ._dandi import (
     verify_dandi_blobs,
 )
 from ._display import update_display
+from ._evicted import EVICTED_PATH, EVICTION_PLAN_PATH
+from ._eviction import (
+    MINIMUM_USED_PATHS,
+    SMALL_BYTES,
+    Candidate,
+    Eviction,
+    PartitionPlan,
+    credit_usage,
+    describe_eviction,
+    describe_plan,
+    evict_blobs,
+    load_asset_accesses,
+    load_usage_paths,
+    plan_eviction,
+    rank_partition,
+)
 from ._pending_deletions import report_pending_deletions
 from ._priority_blobs import backup_priority_blobs
 from ._update_manifest import update_manifest
 
 __all__ = [
     "BlobCopiesReport",
+    "Candidate",
     "CheckEmail",
+    "EVICTED_PATH",
+    "EVICTION_PLAN_PATH",
+    "Eviction",
+    "MINIMUM_USED_PATHS",
+    "SMALL_BYTES",
+    "PartitionPlan",
     "REHASH_DAYS",
     "backfill_blob_copies",
     "backup_dandi_blobs",
@@ -26,8 +49,16 @@ __all__ = [
     "cleanup_misplaced_dandi_blobs",
     "compose_check_email",
     "copy_and_record",
+    "credit_usage",
+    "describe_eviction",
+    "describe_plan",
+    "evict_blobs",
     "is_checksum_cache",
     "is_embargoed",
+    "load_asset_accesses",
+    "load_usage_paths",
+    "plan_eviction",
+    "rank_partition",
     "report_blob_copies",
     "report_pending_deletions",
     "update_display",

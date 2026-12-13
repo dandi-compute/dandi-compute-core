@@ -93,6 +93,8 @@ class S3Object:
     key: str
     size: int
     etag: str
+    #: When the object was uploaded, as the listing gives it (ISO 8601, UTC); empty when not known.
+    last_modified: str = ""
 
 
 @beartype.beartype
@@ -236,6 +238,7 @@ def list_s3_objects(prefix: str) -> list[S3Object]:
                     key=contents.findtext("s3:Key", namespaces=_S3_NAMESPACE),
                     size=int(contents.findtext("s3:Size", namespaces=_S3_NAMESPACE)),
                     etag=contents.findtext("s3:ETag", namespaces=_S3_NAMESPACE).strip('"'),
+                    last_modified=contents.findtext("s3:LastModified", default="", namespaces=_S3_NAMESPACE),
                 )
             )
         if root.findtext("s3:IsTruncated", namespaces=_S3_NAMESPACE) != "true":
