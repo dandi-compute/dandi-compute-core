@@ -262,11 +262,15 @@ copied once, ever. As it copies, `dandicompute backup blobs` records each blob s
 
 | Column | What it holds |
 |---|---|
-| `copied_after`, `copied_before` | When it was copied, in UTC: the start of the s5cmd command that copied it, and the moment s5cmd reported it |
+| `copied_after`, `copied_before` | When it was copied, in UTC: when the backup found the blob missing, and the moment s5cmd reported it |
 | `key` | The blob's key in the bucket, `blobs/...` |
 | `job` | The SLURM array job and task, `{array job}_{task}`, or `manual` |
 | `size` | The size of the local copy once copied, empty when it could not be read |
 | `source` | `live` when recorded as it was made, `log` when recovered from a task's log |
+
+A blob array task finds a blob missing when it starts listing the blob's prefix, and the priority blob backup
+when it starts checking the blob. Each copies only once it has checked everything, maybe hours later. Copies
+recorded before 0.13.20, and those of a prefix that could not be listed, start at the s5cmd command instead.
 
 The tasks of every head append to it under a lock. The copies made before the backup recorded them itself are
 recovered from the task logs still on the cluster (30 days of them) by `dandicompute backup copies backfill`,
@@ -282,7 +286,8 @@ copy after the first by what happened in between:
   the mirror as no longer in the bucket, and the blob came back.
 - `size-changed {before} {now}`: the copy before had another size, so the blob changed in the bucket.
 - `priority-race {job}`: the priority blob backup (job `{job}`) and a task of the blob array copied it at
-  overlapping times. Each found the blob missing before the other's copy was in place. The priority backup
+  overlapping times, from finding it missing to copying it. Each found the blob missing before the other's
+  copy was in place. The priority backup
   runs while the array does by design, so this is expected now and then.
 - `unexplained`: none of those.
 

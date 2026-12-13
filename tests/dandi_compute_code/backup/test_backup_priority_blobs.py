@@ -1,3 +1,4 @@
+import datetime
 import pathlib
 import urllib.error
 
@@ -44,7 +45,7 @@ def bucket(monkeypatch):
         return objects
 
     def copy_blobs(blobs, /, *, description):
-        copied.extend(blobs)
+        copied.extend((key, path) for key, path, _ in blobs)
 
     monkeypatch.setattr(_priority_blobs, "list_s3_objects", list_s3_objects)
     monkeypatch.setattr(_priority_blobs, "copy_blobs", copy_blobs)
@@ -115,3 +116,25 @@ def test_qualifying_content_ids_are_fetched_by_default(monkeypatch, bucket):
 
     assert count == 1
     assert [key for key, _ in copied] == [f"blobs/2cc/333/{_MISSING}"]
+
+
+@pytest.mark.ai_generated
+def test_each_blob_is_handed_on_with_when_it_was_found_missing(monkeypatch):
+    handed: list[tuple[str, pathlib.Path, datetime.datetime]] = []
+
+    def list_s3_objects(prefix):
+        return [S3Object(key=prefix, size=5, etag="0" * 32)]
+
+    def copy_blobs(blobs, /, *, description):
+        handed.extend(blobs)
+
+    monkeypatch.setattr(_priority_blobs, "list_s3_objects", list_s3_objects)
+    monkeypatch.setattr(_priority_blobs, "copy_blobs", copy_blobs)
+    before = datetime.datetime.now(tz=datetime.timezone.utc)
+
+    backup_priority_blobs(content_ids=[_MISSING, _MISSING_HEX_HEAD])
+
+    after = datetime.datetime.now(tz=datetime.timezone.utc)
+    found_missing = [found for _, _, found in handed]
+    assert len(found_missing) == 2
+    assert before <= found_missing[0] <= found_missing[1] <= after

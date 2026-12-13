@@ -1,3 +1,4 @@
+import datetime
 import os
 import pathlib
 import shlex
@@ -128,7 +129,7 @@ def test_command_file_names_each_blob_as_a_raw_cp_and_is_removed(mirror, tmp_pat
     monkeypatch.setattr(_dandi, "list_s3_objects", list_s3_objects)
     command_lines = []
 
-    def copy_and_record(*, command):
+    def copy_and_record(*, command, found_missing):
         command_lines.extend(pathlib.Path(command.split()[-1]).read_text().splitlines())
         return 0
 
@@ -169,3 +170,34 @@ def test_a_prefix_that_cannot_be_listed_is_copied_as_s5cmd_compares_it(mirror, t
 
     expected = [["cp", "--if-size-differ", f"s3://dandiarchive/blobs/{_PREFIX}/*", f"{mirror / _PREFIX}/"]]
     assert _s5cmd_calls(tmp_path) == expected
+
+
+@pytest.mark.ai_generated
+def test_each_blob_is_recorded_as_found_missing_when_its_prefix_listing_started(mirror, monkeypatch):
+    # Every prefix is listed before the one run copies anything, so a blob of an early prefix is found
+    # missing long before the run starts. The ledger takes that as when its copy started.
+    early = "blobs/200/666/20066666-early"
+    late = "blobs/2ff/666/2ff66666-late"
+    list_s3_objects, _ = _bucket({early: 5, late: 5})
+    listing_returned: dict[str, datetime.datetime] = {}
+
+    def timed_list_s3_objects(prefix):
+        objects = list_s3_objects(prefix)
+        listing_returned[prefix] = datetime.datetime.now(tz=datetime.timezone.utc)
+        return objects
+
+    handed: dict[str, datetime.datetime] = {}
+
+    def copy_and_record(*, command, found_missing):
+        handed.update(found_missing)
+        handed["run started"] = datetime.datetime.now(tz=datetime.timezone.utc)
+        return 0
+
+    monkeypatch.setattr(_dandi, "list_s3_objects", timed_list_s3_objects)
+    monkeypatch.setattr(_dandi, "copy_and_record", copy_and_record)
+
+    backup_dandi_blobs(_HEAD)
+
+    assert handed[early] <= listing_returned["blobs/200/"]
+    assert listing_returned["blobs/200/"] <= handed[late] <= listing_returned["blobs/2ff/"]
+    assert listing_returned["blobs/2ff/"] <= handed["run started"]

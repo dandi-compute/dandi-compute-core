@@ -54,11 +54,12 @@ def backup_dandi_blobs(task_id: int, /) -> None:
 
     top_blob_hexcode = f"{task_id:01x}"
     listed = 0
-    blobs: list[tuple[str, pathlib.Path]] = []
+    blobs: list[tuple[str, pathlib.Path, datetime.datetime]] = []
     for sub_blob_hexcode_1 in range(16):
         for sub_blob_hexcode_2 in range(16):
             blob_subdirectory = f"{top_blob_hexcode}{sub_blob_hexcode_1:01x}{sub_blob_hexcode_2:01x}"
             prefix_directory = blobs_backup_directory / blob_subdirectory
+            listing_started = datetime.datetime.now(tz=datetime.timezone.utc)
             try:
                 s3_objects = list_s3_objects(prefix=f"blobs/{blob_subdirectory}/")
             except (urllib.error.URLError, TimeoutError, ConnectionError, xml.etree.ElementTree.ParseError) as error:
@@ -67,7 +68,9 @@ def backup_dandi_blobs(task_id: int, /) -> None:
                 continue
 
             listed += len(s3_objects)
-            blobs.extend(_blobs_to_copy(s3_objects=s3_objects, prefix_directory=prefix_directory))
+            blobs.extend(
+                _blobs_to_copy(s3_objects=s3_objects, prefix_directory=prefix_directory, found_missing=listing_started)
+            )
         print(
             f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} listed through {top_blob_hexcode}{sub_blob_hexcode_1:01x}f:"
             f" {listed} blobs in the bucket, {len(blobs)} of them missing from the mirror or of another size",
@@ -78,8 +81,10 @@ def backup_dandi_blobs(task_id: int, /) -> None:
 
 
 @beartype.beartype
-def _blobs_to_copy(*, s3_objects: list[S3Object], prefix_directory: pathlib.Path) -> list[tuple[str, pathlib.Path]]:
-    """The key and local path of each listed blob the mirror lacks, or holds at another size."""
+def _blobs_to_copy(
+    *, s3_objects: list[S3Object], prefix_directory: pathlib.Path, found_missing: datetime.datetime
+) -> list[tuple[str, pathlib.Path, datetime.datetime]]:
+    """The key, local path and ``found_missing`` of each listed blob the mirror lacks, or holds at another size."""
     local_blob_paths = _local_blob_paths(prefix_directory)
     blobs = []
     for s3_object in s3_objects:
@@ -92,14 +97,18 @@ def _blobs_to_copy(*, s3_objects: list[S3Object], prefix_directory: pathlib.Path
                 pass
         else:
             blob_path = prefix_directory.parent / s3_object.key.removeprefix("blobs/")
-        blobs.append((s3_object.key, blob_path))
+        blobs.append((s3_object.key, blob_path, found_missing))
     return blobs
 
 
 @beartype.beartype
-def copy_blobs(blobs: list[tuple[str, pathlib.Path]], /, *, description: str) -> None:
+def copy_blobs(blobs: list[tuple[str, pathlib.Path, datetime.datetime]], /, *, description: str) -> None:
     """
     Copy these blobs with one ``s5cmd run``, which prints ``cp s3://... <path>`` for each, as ``cp`` does.
+
+    Each blob is given by its key, its local path, and when it was found missing, which the ledger of blob
+    copies records as when its copy started. The run starts only once every blob to copy is known, so a
+    blob found missing early waits for it. Another backup can copy the blob meanwhile.
 
     It downloads ``S5CMD_WORKERS`` blobs at once rather than s5cmd's default of 256, to bound what one task
     puts on the network and on the partition's disks.
@@ -108,14 +117,14 @@ def copy_blobs(blobs: list[tuple[str, pathlib.Path]], /, *, description: str) ->
     listed either.
     """
     with tempfile.NamedTemporaryFile(mode="w", prefix="backup-blobs-", suffix=".txt") as command_file:
-        for key, blob_path in blobs:
+        for key, blob_path, _ in blobs:
             source = shlex.quote(f"s3://{_BUCKET}/{key}")
             command_file.write(f"cp --raw {source} {shlex.quote(str(blob_path))}\n")
         command_file.flush()
         command = f"s5cmd --numworkers {S5CMD_WORKERS} run {command_file.name}"
         # Flushed first, so that each command comes before its output.
         print(f"{command}  # {len(blobs)} blobs of {description}", flush=True)
-        copy_and_record(command=command)
+        copy_and_record(command=command, found_missing={key: found for key, _, found in blobs})
 
 
 @beartype.beartype
