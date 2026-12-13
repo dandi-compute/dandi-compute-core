@@ -7,7 +7,7 @@ import urllib.error
 
 import pytest
 
-from dandi_compute_code.backup import _dandi, backup_dandi_blobs
+from dandi_compute_code.backup import _dandi, backup_dandi_blobs, is_embargoed
 from dandi_compute_code.backup._checksums import S3Object
 
 _HEAD = 2
@@ -21,7 +21,7 @@ with open(os.environ["S5CMD_CALLS"], "a") as calls:
     calls.write(shlex.join(sys.argv[1:]) + "\\n")
 arguments = sys.argv[1:]
 while arguments[0].startswith("--"):
-    arguments = arguments[2:]
+    arguments = arguments[1:] if arguments[0] == "--no-sign-request" else arguments[2:]
 if arguments[0] == "run":
     for line in pathlib.Path(arguments[1]).read_text().splitlines():
         _, _, source, destination = shlex.split(line)
@@ -49,6 +49,7 @@ def mirror(tmp_path, monkeypatch):
     monkeypatch.setenv("S5CMD_CALLS", str(tmp_path / "s5cmd_calls.txt"))
     monkeypatch.setenv("S5CMD_SIZE", "5")
     monkeypatch.setattr(_dandi.tempfile, "tempdir", str(tmp_path / "commands"))
+    monkeypatch.setattr(_dandi, "is_embargoed", lambda key: False)
     (tmp_path / "commands").mkdir()
     return tmp_path / "mirror" / "001" / "s3dandiarchive" / "blobs"
 
@@ -97,7 +98,7 @@ def test_only_missing_and_resized_blobs_are_copied(mirror, tmp_path, monkeypatch
 
     assert len(listed) == 256
     calls = _s5cmd_calls(tmp_path)
-    assert [call[2] for call in calls] == ["run"]
+    assert [call[3] for call in calls] == ["run"]
     output = capsys.readouterr().out
     copied = sorted(line.split()[1] for line in output.splitlines() if line.startswith("cp "))
     assert copied == [f"s3://dandiarchive/{resized}", f"s3://dandiarchive/{missing}"]
@@ -170,7 +171,7 @@ def test_blobs_of_every_prefix_go_to_one_run_with_bounded_workers(mirror, tmp_pa
     backup_dandi_blobs(_HEAD)
 
     calls = _s5cmd_calls(tmp_path)
-    assert [call[:3] for call in calls] == [["--numworkers", str(_dandi.S5CMD_WORKERS), "run"]]
+    assert [call[:4] for call in calls] == [["--no-sign-request", "--numworkers", str(_dandi.S5CMD_WORKERS), "run"]]
     assert all((mirror / key.removeprefix("blobs/")).stat().st_size == 5 for key in keys)
 
 
@@ -220,7 +221,9 @@ def test_a_prefix_that_cannot_be_listed_is_copied_as_s5cmd_compares_it(mirror, t
 
     backup_dandi_blobs(_HEAD)
 
-    expected = [["cp", "--if-size-differ", f"s3://dandiarchive/blobs/{_PREFIX}/*", f"{mirror / _PREFIX}/"]]
+    expected = [
+        ["--no-sign-request", "cp", "--if-size-differ", f"s3://dandiarchive/blobs/{_PREFIX}/*", f"{mirror / _PREFIX}/"]
+    ]
     assert _s5cmd_calls(tmp_path) == expected
 
 
@@ -253,3 +256,62 @@ def test_each_blob_is_recorded_as_found_missing_when_its_prefix_listing_started(
     assert handed[early] <= listing_returned["blobs/200/"]
     assert listing_returned["blobs/200/"] <= handed[late] <= listing_returned["blobs/2ff/"]
     assert listing_returned["blobs/2ff/"] <= handed["run started"]
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("embargoed_names", "expected_runs"),
+    [({"aaa"}, 1), ({"aaa", "bbb"}, 0)],
+)
+def test_an_embargoed_blob_is_not_copied(mirror, tmp_path, monkeypatch, capsys, embargoed_names, expected_runs):
+    keys = {name: f"blobs/{_PREFIX}/{name}/{_PREFIX}{name}-blob" for name in ("aaa", "bbb")}
+    list_s3_objects, _ = _bucket({key: 5 for key in keys.values()})
+    monkeypatch.setattr(_dandi, "list_s3_objects", list_s3_objects)
+    embargoed_keys = {keys[name] for name in embargoed_names}
+    monkeypatch.setattr(_dandi, "is_embargoed", lambda key: key in embargoed_keys)
+
+    backup_dandi_blobs(_HEAD)
+
+    output = capsys.readouterr().out
+    assert len(_s5cmd_calls(tmp_path)) == expected_runs
+    assert sorted(line.split()[1] for line in output.splitlines() if line.startswith("[EMBARGOED]")) == sorted(
+        f"s3://dandiarchive/{key}:" for key in embargoed_keys
+    )
+    for name, key in keys.items():
+        assert (mirror / key.removeprefix("blobs/")).exists() is (name not in embargoed_names)
+
+
+class _Response:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exception):
+        return False
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("outcome", "expected"),
+    [
+        (None, False),
+        (urllib.error.HTTPError("url", 403, "Forbidden", {}, None), True),
+        (urllib.error.HTTPError("url", 404, "Not Found", {}, None), False),
+        (urllib.error.URLError("unreachable"), False),
+        (TimeoutError("slow"), False),
+    ],
+)
+def test_is_embargoed_is_an_anonymous_head_refused(monkeypatch, outcome, expected):
+    requests = []
+
+    def urlopen(request, timeout):
+        requests.append((request.get_method(), request.full_url))
+        if outcome is not None:
+            raise outcome
+        return _Response()
+
+    monkeypatch.setattr(_dandi.urllib.request, "urlopen", urlopen)
+
+    actual = is_embargoed("blobs/2ab/cde/2abcde-blob")
+
+    assert actual is expected
+    assert requests == [("HEAD", "https://dandiarchive.s3.amazonaws.com/blobs/2ab/cde/2abcde-blob")]

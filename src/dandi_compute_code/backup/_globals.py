@@ -17,3 +17,7 @@ ZARR_HEAD_TO_PARTITION = {int(head, 16): partition for head, partition in PARTIT
 
 # How long a mirrored blob no longer in the bucket is kept before it is deleted (see _not_in_bucket.py).
 NOT_IN_BUCKET_GRACE_DAYS: float = float(PARTITIONS_SPEC["not_in_bucket_grace_days"])
+
+# Every s5cmd call reads the bucket anonymously, as the public reads it. So the mirror holds public objects only,
+# never an embargoed blob, whatever credentials the cluster holds, and no backup job needs any.
+S5CMD = "s5cmd --no-sign-request"

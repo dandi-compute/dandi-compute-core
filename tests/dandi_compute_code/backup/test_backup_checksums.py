@@ -388,7 +388,7 @@ def test_verify_repairs(mirror, monkeypatch):
     blobs_directory, contents = mirror
 
     def copy_from_bucket(command, ignore_errors):
-        _, _, source, destination = command.split()
+        _, _, _, source, destination = command.split()
         pathlib.Path(destination).write_bytes(contents[source.removeprefix("s3://dandiarchive/")])
 
     monkeypatch.setattr(_checksums, "_deploy_subprocess", copy_from_bucket)

@@ -10,12 +10,16 @@ leaves for blobs is spent. So the larger, older and less used a blob is, the soo
 outside the kept set is to be evicted, and one not mirrored yet is to be skipped, so that it is never copied only
 to be evicted.
 
+A blob not mirrored that the bucket refuses to read anonymously is embargoed. The backup never copies it, so it
+is left out of the plan and takes none of the room.
+
 The plan replaces ``EVICTION_PLAN_PATH``, and the blob backup copies none of its blobs. ``evict_blobs`` then
 deletes the blobs to evict of each partition over the trigger, highest score first, until the partition is at
 the target, and records each deletion in ``EVICTED_PATH``.
 """
 
 import collections.abc
+import concurrent.futures
 import csv
 import dataclasses
 import datetime
@@ -31,6 +35,7 @@ import beartype
 
 from ._blob_copies import _append_rows, current_job, format_time, parse_time
 from ._checksums import _local_blob_paths, checksum_cache_path, list_s3_objects
+from ._dandi import is_embargoed
 from ._evicted import EVICTED_COLUMNS, EVICTED_PATH, EVICTION_PLAN_PATH
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT
 
@@ -93,6 +98,9 @@ class PartitionPlan:
     skip: list[Candidate]
     #: The highest score kept that was not protected, or None when every blob fits.
     cutoff: float | None
+    #: Blobs not mirrored that the bucket refuses to read anonymously. The backup never copies them, so they
+    #: take no room and are not in the plan.
+    embargoed: list[Candidate] = dataclasses.field(default_factory=list)
 
 
 @beartype.beartype
@@ -329,6 +337,22 @@ def plan_eviction(
                 small_bytes=small_bytes,
             )
         )
+    embargoed = _embargoed_keys(
+        [
+            candidate.key
+            for candidates in partition_candidates.values()
+            for candidate in candidates
+            if not candidate.mirrored
+        ]
+    )
+    withheld = {
+        partition: [candidate for candidate in candidates if candidate.key in embargoed]
+        for partition, candidates in partition_candidates.items()
+    }
+    partition_candidates = {
+        partition: [candidate for candidate in candidates if candidate.key not in embargoed]
+        for partition, candidates in partition_candidates.items()
+    }
     credited = credit_usage(
         candidates=[candidate for candidates in partition_candidates.values() for candidate in candidates],
         usage_paths=usage_paths,
@@ -347,6 +371,8 @@ def plan_eviction(
         )
         for partition, candidates in sorted(partition_candidates.items())
     ]
+    for plan in plans:
+        plan.embargoed = withheld[plan.partition]
 
     output = output or EVICTION_PLAN_PATH
     temporary = output.with_name(output.name + ".tmp")
@@ -370,6 +396,14 @@ def plan_eviction(
 
 
 @beartype.beartype
+def _embargoed_keys(keys: list[str], /) -> set[str]:
+    """Which of these keys the bucket refuses to read anonymously, asked 16 at a time."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as executor:
+        refused = {key for key, is_withheld in zip(keys, executor.map(is_embargoed, keys)) if is_withheld}
+    return refused
+
+
+@beartype.beartype
 def describe_plan(plan: PartitionPlan, /) -> str:
     """A partition's plan in a few lines, for the log and the email."""
 
@@ -390,6 +424,7 @@ def describe_plan(plan: PartitionPlan, /) -> str:
         f"  Keep {total(plan.kept)}: {total(kept_mirrored)} mirrored and {total(to_copy)} still to copy "
         f"({sum(row.protected for row in plan.kept):,} new, small or pinned). {cutoff}.",
         f"  Evict {total(plan.evict)}. Never copy {total(plan.skip)}.",
+        f"  Embargoed, never copied and given no room: {total(plan.embargoed)}.",
     ]
     text = "\n".join(lines)
     return text

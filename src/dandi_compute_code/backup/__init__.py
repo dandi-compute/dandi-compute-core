@@ -6,6 +6,7 @@ from ._dandi import (
     backup_dandi_nonblobs,
     backup_dandi_zarr,
     cleanup_misplaced_dandi_blobs,
+    is_embargoed,
     verify_dandi_blobs,
 )
 from ._display import update_display
@@ -53,6 +54,7 @@ __all__ = [
     "describe_plan",
     "evict_blobs",
     "is_checksum_cache",
+    "is_embargoed",
     "load_asset_accesses",
     "load_usage_paths",
     "plan_eviction",

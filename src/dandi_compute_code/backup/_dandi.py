@@ -1,17 +1,19 @@
+import concurrent.futures
 import datetime
 import pathlib
 import shlex
 import shutil
 import tempfile
 import urllib.error
+import urllib.request
 import xml.etree.ElementTree
 
 import beartype
 
 from ._blob_copies import copy_and_record
-from ._checksums import _BUCKET, S3Object, _local_blob_paths, is_checksum_cache, list_s3_objects
+from ._checksums import _BUCKET, _BUCKET_URL, S3Object, _local_blob_paths, is_checksum_cache, list_s3_objects
 from ._evicted import EVICTION_PLAN_PATH, read_excluded_keys
-from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, ZARR_HEAD_TO_PARTITION
+from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, S5CMD, ZARR_HEAD_TO_PARTITION
 from ._utils import _deploy_subprocess
 
 # How many blobs one `s5cmd run` downloads at once. One task downloaded about 10 MB/s with one blob at a time.
@@ -21,7 +23,7 @@ S5CMD_WORKERS = 8
 def backup_dandi_nonblobs() -> None:
     backup_directory = MIRROR_ROOT / "001" / "s3dandiarchive"
 
-    ls_command = "s5cmd ls s3://dandiarchive"
+    ls_command = f"{S5CMD} ls s3://dandiarchive"
     ls_output = _deploy_subprocess(command=ls_command, ignore_errors=True)
 
     skip_keys = ("blobs", "zarr", "dandiarchive")
@@ -32,7 +34,7 @@ def backup_dandi_nonblobs() -> None:
     for location in ls_locations:
         source = f"{location}*" if location.endswith("/") else location
         destination = f"{backup_directory}/{location}"
-        command = f"s5cmd cp --if-size-differ --if-source-newer s3://dandiarchive/{source} {destination}"
+        command = f"{S5CMD} cp --if-size-differ --if-source-newer s3://dandiarchive/{source} {destination}"
         print(command)
         _deploy_subprocess(command=command, ignore_errors=True)
 
@@ -139,15 +141,27 @@ def copy_blobs(blobs: list[tuple[str, pathlib.Path, datetime.datetime]], /, *, d
     It downloads ``S5CMD_WORKERS`` blobs at once rather than s5cmd's default of 256, to bound what one task
     puts on the network and on the partition's disks.
 
+    An embargoed blob is not copied. The bucket lists it to anyone, but refuses an anonymous read of it, so
+    each blob is first asked for anonymously with one HEAD request. s5cmd also reads anonymously, so one
+    embargoed after that check fails to copy rather than being mirrored.
+
     Without ``--if-size-differ`` its ``cp`` sends no HEAD request, and a source without a wildcard is not
     listed either.
     """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=S5CMD_WORKERS) as executor:
+        embargoed = list(executor.map(is_embargoed, [key for key, _, _ in blobs]))
+    for (key, _, _), is_withheld in zip(blobs, embargoed):
+        if is_withheld:
+            print(f"[EMBARGOED] s3://{_BUCKET}/{key}: not copied", flush=True)
+    blobs = [blob for blob, is_withheld in zip(blobs, embargoed) if not is_withheld]
+    if not blobs:
+        return
     with tempfile.NamedTemporaryFile(mode="w", prefix="backup-blobs-", suffix=".txt") as command_file:
         for key, blob_path, _ in blobs:
             source = shlex.quote(f"s3://{_BUCKET}/{key}")
             command_file.write(f"cp --raw {source} {shlex.quote(str(blob_path))}\n")
         command_file.flush()
-        command = f"s5cmd --numworkers {S5CMD_WORKERS} run {command_file.name}"
+        command = f"{S5CMD} --numworkers {S5CMD_WORKERS} run {command_file.name}"
         # Flushed first, so that each command comes before its output.
         print(f"{command}  # {len(blobs)} blobs of {description}", flush=True)
         copy_and_record(command=command, found_missing={key: found for key, _, found in blobs})
@@ -159,9 +173,27 @@ def _copy_prefix_with_s5cmd_comparison(prefix_directory: pathlib.Path, /) -> Non
     source = f"s3://{_BUCKET}/blobs/{prefix_directory.name}/*"
     # Size alone: blobs never change once uploaded, and s5cmd lets the last condition decide, so
     # with --if-source-newer the newer local mtime would keep a truncated copy forever.
-    command = f"s5cmd cp --if-size-differ {source} {prefix_directory}/"
+    command = f"{S5CMD} cp --if-size-differ {source} {prefix_directory}/"
     print(command, flush=True)
     copy_and_record(command=command)
+
+
+@beartype.beartype
+def is_embargoed(key: str, /) -> bool:
+    """
+    Whether the bucket refuses an anonymous read of ``key``, as it does for an embargoed blob.
+
+    Any other failure counts as not embargoed, and leaves the blob to s5cmd, which reads anonymously too.
+    """
+    request = urllib.request.Request(f"{_BUCKET_URL}/{key}", method="HEAD")
+    try:
+        with urllib.request.urlopen(request, timeout=60):
+            embargoed = False
+    except urllib.error.HTTPError as error:
+        embargoed = error.code == 403
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        embargoed = False
+    return embargoed
 
 
 _BLOBS_SUBPATH = "s3dandiarchive/blobs"
@@ -378,6 +410,6 @@ def backup_dandi_zarr(task_id: int) -> None:
         zarr_subdirectory = f"{top_zarr_hexcode}{sub_zarr_hexcode_1:01x}"
         source = f"s3://dandiarchive/zarr/{zarr_subdirectory}*"
         destination = zarr_backup_directory  # No nested structure yet
-        command = f"s5cmd cp --if-size-differ --if-source-newer {source} {destination}"
+        command = f"{S5CMD} cp --if-size-differ --if-source-newer {source} {destination}"
         print(command)
         _deploy_subprocess(command=command, ignore_errors=True)

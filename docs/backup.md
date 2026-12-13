@@ -66,6 +66,13 @@ for each blob it copies, and still downloads into a temporary file. Until Decemb
 close to a million a day, to copy a few hundred. When a prefix cannot be listed, the task still copies that
 prefix the old way.
 
+The mirror holds public blobs only. An embargoed blob is listed to anyone, but the bucket refuses to let anyone
+without credentials read it. So before copying, each blob is asked for anonymously with one HEAD request. A blob
+the bucket refuses is printed as `[EMBARGOED]` and not copied. Every s5cmd call of the backup, the dashboard
+and the checksum verification also runs with `--no-sign-request`. So none can read an embargoed blob either,
+and none needs AWS credentials. The priority blob backup copies the same way. A blob released from its embargo
+becomes readable and is copied at the next run.
+
 `backup_priority_blobs_deployment.sh` runs `dandicompute backup priority-blobs`. It fetches the content IDs
 that qualify for the AIND ephys pipeline and copies each one the mirror does not hold yet, to the path
 `resolve_blob_path` expects. A new qualifying asset then does not wait for the blob array, which can take
@@ -327,6 +334,10 @@ plans nothing.
 
 The room for blobs is the target (`--target`, 90%) of the partition, less what else it holds (mostly the Nextflow
 cache). The ranking is strict. Once a blob does not fit, no blob ranked below it is kept, even a smaller one.
+
+An embargoed blob is never copied (see the blob backup above), so it takes none of that room. Each blob not
+mirrored is asked for anonymously with one HEAD request, 16 at a time. Those the bucket refuses are left out of
+the plan, and each partition's totals count them separately.
 
 The plan replaces `/orcd/data/dandi/001/backup/eviction_plan.tsv`, a line per blob to evict or skip with its
 partition, size, upload time, accesses and score. The blob backup copies none of them. A prefix it cannot
