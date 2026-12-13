@@ -43,7 +43,7 @@ import xml.etree.ElementTree
 
 import beartype
 
-from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT
+from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, S5CMD
 from ._not_in_bucket import (
     GRACE_DAYS,
     NOT_IN_BUCKET_RECORD_PATH,
@@ -531,7 +531,7 @@ def verify_object(
         return
 
     # Without --if-size-differ, s5cmd copies over the file whatever it holds.
-    _deploy_subprocess(command=f"s5cmd cp s3://{_BUCKET}/{s3_object.key} {blob_path}", ignore_errors=True)
+    _deploy_subprocess(command=f"{S5CMD} cp s3://{_BUCKET}/{s3_object.key} {blob_path}", ignore_errors=True)
     try:
         stat = blob_path.stat()
         etag = _read_etag(blob_path, multipart="-" in s3_object.etag, counts=counts)

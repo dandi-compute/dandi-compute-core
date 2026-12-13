@@ -160,12 +160,12 @@ def test_load_data_lists_blobs_by_head_and_caches(tmp_path, monkeypatch):
         commands.append(command)
         if command.startswith("df"):
             return "Filesystem 1B-blocks Used Available Use% Mounted\nfs  1000   400 600 40% /x\n"
-        if command == "s5cmd ls s3://dandiarchive":
+        if command == "s5cmd --no-sign-request ls s3://dandiarchive":
             return "    DIR  blobs/\n    DIR  zarr/\n2024/01/01 00:00:00  10 README.md\n"
-        if command.startswith("s5cmd du s3://dandiarchive/blobs/"):
-            head = command.removeprefix("s5cmd du s3://dandiarchive/blobs/").removesuffix("*")
+        if command.startswith("s5cmd --no-sign-request du s3://dandiarchive/blobs/"):
+            head = command.removeprefix("s5cmd --no-sign-request du s3://dandiarchive/blobs/").removesuffix("*")
             return f"{int(head, 16) * 10} bytes in {int(head, 16)} objects: s3://dandiarchive/blobs/{head}*\n"
-        if command.startswith("s5cmd du"):
+        if command.startswith("s5cmd --no-sign-request du"):
             return "10 bytes in 1 objects: s3://dandiarchive/README.md*\n"
         raise AssertionError(command)
 
@@ -178,8 +178,8 @@ def test_load_data_lists_blobs_by_head_and_caches(tmp_path, monkeypatch):
 
     data = _display._load_data()
 
-    assert "s5cmd du s3://dandiarchive/blobs/*" not in commands
-    assert sum(command.startswith("s5cmd du s3://dandiarchive/blobs/") for command in commands) == 16
+    assert "s5cmd --no-sign-request du s3://dandiarchive/blobs/*" not in commands
+    assert sum(command.startswith("s5cmd --no-sign-request du s3://dandiarchive/blobs/") for command in commands) == 16
     assert data["outer_directory_to_remote_size"]["blobs/"] == sum(head * 10 for head in range(16))
     assert data["outer_directory_to_remote_object_count"]["blobs/"] == sum(range(16))
     assert data["blob_head_to_remote_size"][15] == 150

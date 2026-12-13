@@ -9,6 +9,7 @@ import time
 import beartype
 import yaml
 
+from ._globals import S5CMD
 from ._utils import _deploy_subprocess
 
 
@@ -38,7 +39,7 @@ def update_manifest(limit: int | None = None) -> None:
         not s5cmd_ls_blobs_file_path.exists() or (time.time() - s5cmd_ls_blobs_file_path.stat().st_mtime) > 86_400
     )
     if s5cmd_ls_needs_update is True:
-        command = f"s5cmd ls s3://dandiarchive/blobs/* > {s5cmd_ls_blobs_file_path}"
+        command = f"{S5CMD} ls s3://dandiarchive/blobs/* > {s5cmd_ls_blobs_file_path}"
         print(f"Updating local `s5cmd ls` copy!\n{command}")
         _deploy_subprocess(command=command)
 

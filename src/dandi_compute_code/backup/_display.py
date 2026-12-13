@@ -11,7 +11,7 @@ import yaml
 
 from ._checksums import is_checksum_cache
 from ._dandi import blob_head_placement, count_blob_head_subdirectories
-from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS
+from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, S5CMD
 from ._utils import _deploy_subprocess, _get_today
 
 #: Where the dashboard job writes the dashboard, which the runner of DANDI Compute publishes to the
@@ -281,7 +281,7 @@ def _compute_data() -> dict:
         df_values = df_output.splitlines()[1].split()
         partition_to_disk[partition] = {"size_bytes": int(df_values[1]), "used_bytes": int(df_values[2])}
 
-    outer_ls_command = "s5cmd ls s3://dandiarchive"
+    outer_ls_command = f"{S5CMD} ls s3://dandiarchive"
     outer_ls_output = _deploy_subprocess(command=outer_ls_command)
 
     skip_outer_keys = ("zarr", "dandiarchive")
@@ -340,7 +340,7 @@ def _compute_data() -> dict:
 @beartype.beartype
 def _remote_size_and_object_count(prefix: str) -> tuple[int, int]:
     """The total size and object count of `s3://dandiarchive/{prefix}*`, from `s5cmd du`."""
-    du_output = _deploy_subprocess(command=f"s5cmd du s3://dandiarchive/{prefix}*")
+    du_output = _deploy_subprocess(command=f"{S5CMD} du s3://dandiarchive/{prefix}*")
     du_output_split = du_output.split(" ")
     return int(du_output_split[0]), int(du_output_split[3])
 

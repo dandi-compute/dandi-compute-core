@@ -12,20 +12,17 @@ import beartype
 
 from ._blob_copies import copy_and_record
 from ._checksums import _BUCKET, _BUCKET_URL, S3Object, _local_blob_paths, is_checksum_cache, list_s3_objects
-from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, ZARR_HEAD_TO_PARTITION
+from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, S5CMD, ZARR_HEAD_TO_PARTITION
 from ._utils import _deploy_subprocess
 
 # How many blobs one `s5cmd run` downloads at once. One task downloaded about 10 MB/s with one blob at a time.
 S5CMD_WORKERS = 8
-# Every blob is read anonymously, as the public reads it, so an embargoed blob is never mirrored whatever
-# credentials the cluster holds.
-_S5CMD = "s5cmd --no-sign-request"
 
 
 def backup_dandi_nonblobs() -> None:
     backup_directory = MIRROR_ROOT / "001" / "s3dandiarchive"
 
-    ls_command = "s5cmd ls s3://dandiarchive"
+    ls_command = f"{S5CMD} ls s3://dandiarchive"
     ls_output = _deploy_subprocess(command=ls_command, ignore_errors=True)
 
     skip_keys = ("blobs", "zarr", "dandiarchive")
@@ -36,7 +33,7 @@ def backup_dandi_nonblobs() -> None:
     for location in ls_locations:
         source = f"{location}*" if location.endswith("/") else location
         destination = f"{backup_directory}/{location}"
-        command = f"s5cmd cp --if-size-differ --if-source-newer s3://dandiarchive/{source} {destination}"
+        command = f"{S5CMD} cp --if-size-differ --if-source-newer s3://dandiarchive/{source} {destination}"
         print(command)
         _deploy_subprocess(command=command, ignore_errors=True)
 
@@ -138,7 +135,7 @@ def copy_blobs(blobs: list[tuple[str, pathlib.Path, datetime.datetime]], /, *, d
             source = shlex.quote(f"s3://{_BUCKET}/{key}")
             command_file.write(f"cp --raw {source} {shlex.quote(str(blob_path))}\n")
         command_file.flush()
-        command = f"{_S5CMD} --numworkers {S5CMD_WORKERS} run {command_file.name}"
+        command = f"{S5CMD} --numworkers {S5CMD_WORKERS} run {command_file.name}"
         # Flushed first, so that each command comes before its output.
         print(f"{command}  # {len(blobs)} blobs of {description}", flush=True)
         copy_and_record(command=command, found_missing={key: found for key, _, found in blobs})
@@ -150,7 +147,7 @@ def _copy_prefix_with_s5cmd_comparison(prefix_directory: pathlib.Path, /) -> Non
     source = f"s3://{_BUCKET}/blobs/{prefix_directory.name}/*"
     # Size alone: blobs never change once uploaded, and s5cmd lets the last condition decide, so
     # with --if-source-newer the newer local mtime would keep a truncated copy forever.
-    command = f"{_S5CMD} cp --if-size-differ {source} {prefix_directory}/"
+    command = f"{S5CMD} cp --if-size-differ {source} {prefix_directory}/"
     print(command, flush=True)
     copy_and_record(command=command)
 
@@ -387,6 +384,6 @@ def backup_dandi_zarr(task_id: int) -> None:
         zarr_subdirectory = f"{top_zarr_hexcode}{sub_zarr_hexcode_1:01x}"
         source = f"s3://dandiarchive/zarr/{zarr_subdirectory}*"
         destination = zarr_backup_directory  # No nested structure yet
-        command = f"s5cmd cp --if-size-differ --if-source-newer {source} {destination}"
+        command = f"{S5CMD} cp --if-size-differ --if-source-newer {source} {destination}"
         print(command)
         _deploy_subprocess(command=command, ignore_errors=True)
