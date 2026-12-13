@@ -39,6 +39,7 @@ def mirror(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_dandi, "MIRROR_ROOT", tmp_path / "mirror")
     monkeypatch.setattr(_blob_copies, "BLOB_COPIES_PATH", tmp_path / "blob_copies.tsv")
+    monkeypatch.setattr(_dandi, "EVICTION_PLAN_PATH", tmp_path / "eviction_plan.tsv")
     bin_directory = tmp_path / "bin"
     bin_directory.mkdir()
     s5cmd = bin_directory / "s5cmd"
@@ -107,6 +108,57 @@ def test_only_missing_and_resized_blobs_are_copied(mirror, tmp_path, monkeypatch
     ledger_keys = sorted(line.split("\t")[2] for line in (tmp_path / "blob_copies.tsv").read_text().splitlines()[1:])
     assert ledger_keys == [resized, missing]
     assert "listed through 2ff: 3 blobs in the bucket, 2 of them missing from the mirror or of another size" in output
+
+
+_PLAN_HEADER = "key\tpartition\taction\tsize\tlast_modified\tbytes_sent\tscore\n"
+
+
+def _plan_row(key: str, action: str) -> str:
+    return f"{key}\t001\t{action}\t5\t2021-06-01T00:00:00.000Z\t0\t0\n"
+
+
+@pytest.mark.ai_generated
+def test_blobs_the_eviction_plan_keeps_off_the_mirror_are_not_copied(mirror, tmp_path, monkeypatch, capsys):
+    evicted = f"blobs/{_PREFIX}/444/{_PREFIX}44444-evicted"
+    skipped = f"blobs/{_PREFIX}/555/{_PREFIX}55555-skipped"
+    resized = f"blobs/{_PREFIX}/666/{_PREFIX}66666-resized-but-evicted"
+    missing = f"blobs/{_PREFIX}/777/{_PREFIX}77777-missing"
+    _write(mirror / resized.removeprefix("blobs/"), 3)
+    (tmp_path / "eviction_plan.tsv").write_text(
+        _PLAN_HEADER + _plan_row(evicted, "evict") + _plan_row(skipped, "skip") + _plan_row(resized, "evict")
+    )
+    list_s3_objects, _ = _bucket({evicted: 5, skipped: 5, resized: 5, missing: 5})
+    monkeypatch.setattr(_dandi, "list_s3_objects", list_s3_objects)
+
+    backup_dandi_blobs(_HEAD)
+
+    output = capsys.readouterr().out
+    copied = [line.split()[1] for line in output.splitlines() if line.startswith("cp ")]
+    assert copied == [f"s3://dandiarchive/{missing}"]
+    assert not (mirror / evicted.removeprefix("blobs/")).exists()
+    assert (mirror / resized.removeprefix("blobs/")).stat().st_size == 3
+    assert "4 blobs in the bucket, 1 of them missing from the mirror or of another size, 3 kept off it" in output
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(("planned_prefix", "expected_calls"), [(_PREFIX, 0), ("2ac", 1)])
+def test_a_prefix_that_cannot_be_listed_is_left_alone_when_the_plan_keeps_a_blob_of_it_off(
+    mirror, tmp_path, monkeypatch, planned_prefix, expected_calls
+):
+    (tmp_path / "eviction_plan.tsv").write_text(
+        _PLAN_HEADER + _plan_row(f"blobs/{planned_prefix}/444/{planned_prefix}44444-evicted", "evict")
+    )
+
+    def list_s3_objects(prefix):
+        if prefix == f"blobs/{_PREFIX}/":
+            raise urllib.error.URLError("unreachable")
+        return []
+
+    monkeypatch.setattr(_dandi, "list_s3_objects", list_s3_objects)
+
+    backup_dandi_blobs(_HEAD)
+
+    assert len(_s5cmd_calls(tmp_path)) == expected_calls
 
 
 @pytest.mark.ai_generated
