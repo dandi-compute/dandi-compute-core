@@ -12,6 +12,7 @@ from ._display import update_display
 from ._evicted import EVICTED_PATH, EVICTION_PLAN_PATH
 from ._eviction import (
     MINIMUM_USED_PATHS,
+    SMALL_BYTES,
     Candidate,
     Eviction,
     PartitionPlan,
@@ -19,7 +20,7 @@ from ._eviction import (
     describe_eviction,
     describe_plan,
     evict_blobs,
-    load_asset_usage,
+    load_asset_accesses,
     load_usage_paths,
     plan_eviction,
     rank_partition,
@@ -36,6 +37,7 @@ __all__ = [
     "EVICTION_PLAN_PATH",
     "Eviction",
     "MINIMUM_USED_PATHS",
+    "SMALL_BYTES",
     "PartitionPlan",
     "REHASH_DAYS",
     "backfill_blob_copies",
@@ -51,7 +53,7 @@ __all__ = [
     "describe_plan",
     "evict_blobs",
     "is_checksum_cache",
-    "load_asset_usage",
+    "load_asset_accesses",
     "load_usage_paths",
     "plan_eviction",
     "rank_partition",

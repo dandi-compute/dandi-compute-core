@@ -1,17 +1,18 @@
 """
 Which blobs the mirror keeps, evicts or never copies, to stay under a target share of each partition.
 
-The bucket outgrows the cluster, so the mirror keeps the blobs that are used. Each partition's heads are
-ranked over every blob in the bucket, mirrored or not, by how many times over their size they were sent over
-all the weeks dandi/access-summaries holds, or the last ``weeks`` weeks. Blobs uploaded less than
-``grace_days`` ago and blobs the pipelines need (``pinned``) are kept first. Then the most used are kept, and
-among equally used blobs the newest, until the room the target leaves for blobs is spent. So the less used
-and the older a blob is, the sooner it goes. A mirrored blob outside the kept set is to be evicted, and one not
-mirrored yet is to be skipped, so that it is never copied only to be evicted.
+The bucket outgrows the cluster, so the mirror lets go of the blobs that cost the most room for the least use.
+Blobs uploaded less than ``grace_days`` ago, blobs under ``small_bytes`` and blobs the pipelines need
+(``pinned``) are kept whatever their use. Every other blob of a partition's heads, mirrored or not, gets a score:
+its size in GB, times its age in years, over one plus how many times its asset was accessed (downloads and
+views, over all the history dandi/access-summaries holds). The lowest scores are kept until the room the target
+leaves for blobs is spent. So the larger, older and less used a blob is, the sooner it goes. A mirrored blob
+outside the kept set is to be evicted, and one not mirrored yet is to be skipped, so that it is never copied only
+to be evicted.
 
 The plan replaces ``EVICTION_PLAN_PATH``, and the blob backup copies none of its blobs. ``evict_blobs`` then
-deletes the blobs to evict of each partition over the trigger, least used first, until the partition is at the
-target, and records each deletion in ``EVICTED_PATH``.
+deletes the blobs to evict of each partition over the trigger, highest score first, until the partition is at
+the target, and records each deletion in ``EVICTED_PATH``.
 """
 
 import collections.abc
@@ -28,7 +29,7 @@ import urllib.request
 
 import beartype
 
-from ._blob_copies import _append_rows, current_job, format_time
+from ._blob_copies import _append_rows, current_job, format_time, parse_time
 from ._checksums import _local_blob_paths, checksum_cache_path, list_s3_objects
 from ._evicted import EVICTED_COLUMNS, EVICTED_PATH, EVICTION_PLAN_PATH
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT
@@ -38,16 +39,19 @@ CONTENT_ID_TO_USAGE_PATH_URL = (
     "https://raw.githubusercontent.com/dandi-cache/content-id-to-usage-dandiset-path/dist/"
     "derivatives/content_id_to_usage_dandiset_path.jsonl.gz"
 )
-# Far fewer used paths than the summaries hold (about 690,000 over 52 weeks) means a download went wrong, and every
-# blob would rank as unused.
+# Far fewer accessed assets than the summaries hold (about 690,000 in December 2026) means a download went wrong,
+# and every blob would rank as unused.
 MINIMUM_USED_PATHS = 100_000
+# Blobs under 100 MB are about three in four blobs of the bucket but 0.5% of its bytes, about 7 TB (a sample of
+# 3/256 of the bucket in December 2026), so they are kept whatever their use.
+SMALL_BYTES = 100_000_000
 # How many deletions go between two looks at a partition's usage.
 _USAGE_CHECK_EVERY = 50
 
-_SUMMARY_MEMBER = re.compile(r"(?:^|/)content/summaries/(\d{6})/by_asset_per_week\.tsv$")
-_PLAN_COLUMNS = ("key", "partition", "action", "size", "last_modified", "bytes_sent", "score")
-# Some dandisets have thousands of assets, so one row of their weekly table outgrows csv's default field limit.
-csv.field_size_limit(1 << 30)
+_SUMMARY_MEMBER = re.compile(r"(?:^|/)content/summaries/(\d{6})/by_asset\.tsv$")
+_ACCESS_COLUMNS = ("number_of_downloads", "number_of_views")
+_PLAN_COLUMNS = ("key", "partition", "action", "size", "last_modified", "accesses", "score")
+_DAYS_PER_YEAR = 365.25
 
 
 @beartype.beartype
@@ -58,13 +62,17 @@ class Candidate:
     size: int
     mirrored: bool
     last_modified: str
-    bytes_sent: int
-    #: Kept whatever its score: new, or needed by a pipeline.
+    #: How long ago it was uploaded.
+    age_days: float
+    #: How many times its asset was downloaded or viewed.
+    accesses: int
+    #: Kept whatever its score: new, small, or needed by a pipeline.
     protected: bool
 
     @property
     def score(self) -> float:
-        score = self.bytes_sent / self.size if self.size else 0.0
+        """Size in GB times age in years over one plus the accesses. The higher, the sooner it is evicted."""
+        score = (self.size / 1e9) * (self.age_days / _DAYS_PER_YEAR) / (1 + self.accesses)
         return score
 
 
@@ -83,21 +91,19 @@ class PartitionPlan:
     kept: list[Candidate]
     evict: list[Candidate]
     skip: list[Candidate]
-    #: The lowest score kept that was not protected, or None when every blob fits.
+    #: The highest score kept that was not protected, or None when every blob fits.
     cutoff: float | None
 
 
 @beartype.beartype
-def load_asset_usage(
-    *, since: datetime.date | None = None, url: str = ACCESS_SUMMARIES_URL
-) -> dict[tuple[str, str], int]:
+def load_asset_accesses(url: str = ACCESS_SUMMARIES_URL, /) -> dict[tuple[str, str], int]:
     """
-    The bytes sent of each asset since ``since``, or ever, by (Dandiset, path), from dandi/access-summaries.
+    How many times each asset was downloaded or viewed, over all history, by (Dandiset, path).
 
-    Each Dandiset's ``by_asset_per_week.tsv`` has a row per week and a column per asset path. The archive is
-    streamed, one member at a time, as it is about 56 MB compressed.
+    From each Dandiset's ``by_asset.tsv`` of dandi/access-summaries. The archive is streamed, one member at a
+    time, as it is about 56 MB compressed.
     """
-    usage: dict[tuple[str, str], int] = {}
+    accesses: dict[tuple[str, str], int] = {}
     with urllib.request.urlopen(url, timeout=300) as response, tarfile.open(fileobj=response, mode="r|gz") as archive:
         for member in archive:
             match = _SUMMARY_MEMBER.search(member.name)
@@ -107,32 +113,37 @@ def load_asset_usage(
             if stream is None:
                 continue
             lines = (line.decode("utf-8") for line in stream)
-            usage.update(_weekly_usage(dandiset_id=match[1], lines=lines, since=since))
-    return usage
+            accesses.update(_asset_accesses(dandiset_id=match[1], lines=lines))
+    return accesses
 
 
 @beartype.beartype
-def _weekly_usage(
-    *, dandiset_id: str, lines: collections.abc.Iterable[str], since: datetime.date | None
-) -> dict[tuple[str, str], int]:
-    reader = csv.reader(lines, delimiter="\t")
-    header = next(reader, None)
-    if not header:
-        return {}
-    paths = header[1:]
-    totals = [0] * len(paths)
-    for row in reader:
+def _asset_accesses(*, dandiset_id: str, lines: collections.abc.Iterable[str]) -> dict[tuple[str, str], int]:
+    """
+    The downloads and views of each asset with any. A few Dandisets' tables have no such columns, so an asset of
+    theirs that sent any bytes counts as accessed once.
+    """
+    accesses = {}
+    for row in csv.DictReader(lines, delimiter="\t"):
+        counts = [_count(row[column]) for column in _ACCESS_COLUMNS if row.get(column) is not None]
+        total = sum(counts) if counts else int(_count(row.get("bytes_sent") or "") > 0)
+        if total:
+            accesses[(dandiset_id, row["asset_path"])] = total
+    return accesses
+
+
+@beartype.beartype
+def _count(text: str, /) -> int:
+    """A count of the summaries. A small one is withheld as ``<50``, and counts as half that bound."""
+    text = text.strip()
+    if text.startswith("<"):
+        count = int(text[1:]) // 2
+    else:
         try:
-            week = datetime.date.fromisoformat(row[0])
-        except (IndexError, ValueError):
-            continue
-        if since is not None and week < since:
-            continue
-        for column, value in enumerate(row[1 : len(paths) + 1]):
-            if value and value != "0":
-                totals[column] += int(float(value))
-    usage = {(dandiset_id, path): total for path, total in zip(paths, totals) if total}
-    return usage
+            count = int(float(text))
+        except ValueError:
+            count = 0
+    return count
 
 
 @beartype.beartype
@@ -155,10 +166,10 @@ def credit_usage(
     *,
     candidates: list[Candidate],
     usage_paths: dict[str, tuple[str, str]],
-    asset_usage: dict[tuple[str, str], int],
+    asset_accesses: dict[tuple[str, str], int],
 ) -> list[Candidate]:
     """
-    The candidates with each path's bytes sent credited to the newest blob at that path.
+    The candidates with each path's accesses credited to the newest blob at that path.
 
     The summaries count use by path, and the older versions of an asset share its path, so crediting every blob
     at a path would keep each old version as if it were the one in use.
@@ -166,13 +177,13 @@ def credit_usage(
     newest: dict[tuple[str, str], Candidate] = {}
     for candidate in candidates:
         pair = usage_paths.get(candidate.key.rsplit("/", 1)[-1])
-        if pair is None or pair not in asset_usage:
+        if pair is None or pair not in asset_accesses:
             continue
         held = newest.get(pair)
         if held is None or candidate.last_modified > held.last_modified:
             newest[pair] = candidate
-    sent = {candidate.key: asset_usage[pair] for pair, candidate in newest.items()}
-    credited = [dataclasses.replace(candidate, bytes_sent=sent.get(candidate.key, 0)) for candidate in candidates]
+    accessed = {candidate.key: asset_accesses[pair] for pair, candidate in newest.items()}
+    credited = [dataclasses.replace(candidate, accesses=accessed.get(candidate.key, 0)) for candidate in candidates]
     return credited
 
 
@@ -185,7 +196,9 @@ def partition_disk(partition: str, /) -> tuple[int, int]:
 
 
 @beartype.beartype
-def _head_candidates(*, head: int, partition: str, pinned: set[str], new_after: str) -> list[Candidate]:
+def _head_candidates(
+    *, head: int, partition: str, pinned: set[str], now: datetime.datetime, grace_days: float, small_bytes: int
+) -> list[Candidate]:
     """Every blob of one head in the bucket, with its mirrored size where there is a copy and no use credited yet."""
     blobs_directory = MIRROR_ROOT / partition / "s3dandiarchive" / "blobs"
     candidates = []
@@ -201,14 +214,17 @@ def _head_candidates(*, head: int, partition: str, pinned: set[str], new_after: 
                     size = path.stat().st_size
                 except FileNotFoundError:
                     path = None
+            uploaded = parse_time(s3_object.last_modified)
+            age_days = 0.0 if uploaded is None else (now - uploaded).total_seconds() / 86400
             candidates.append(
                 Candidate(
                     key=s3_object.key,
                     size=size,
                     mirrored=path is not None,
                     last_modified=s3_object.last_modified,
-                    bytes_sent=0,
-                    protected=content_id in pinned or s3_object.last_modified > new_after,
+                    age_days=age_days,
+                    accesses=0,
+                    protected=content_id in pinned or age_days < grace_days or s3_object.size < small_bytes,
                 )
             )
     return candidates
@@ -223,14 +239,12 @@ def rank_partition(
     target: float,
     trigger: float,
 ) -> PartitionPlan:
-    """Keep the protected blobs, then the highest scores, until the room the target leaves for blobs is spent."""
+    """Keep the protected blobs, then the lowest scores, until the room the target leaves for blobs is spent."""
     used, size = disk
     mirrored_bytes = sum(candidate.size for candidate in candidates if candidate.mirrored)
     other = max(0, used - mirrored_bytes)
     budget = int(target * size) - other
-    # Protected first; then the most used for their size, and among equals the newest, so the oldest go first.
-    ordered = sorted(candidates, key=lambda candidate: (candidate.protected, candidate.score, candidate.last_modified))
-    ordered.reverse()
+    ordered = sorted(candidates, key=lambda candidate: (not candidate.protected, candidate.score))
     kept, evict, skip = [], [], []
     spent = 0
     cutoff = None
@@ -270,9 +284,9 @@ def plan_eviction(
     target: float = 0.90,
     trigger: float = 0.92,
     grace_days: float = 182.0,
-    weeks: int | None = None,
+    small_bytes: int = SMALL_BYTES,
     output: pathlib.Path | None = None,
-    asset_usage: dict[tuple[str, str], int] | None = None,
+    asset_accesses: dict[tuple[str, str], int] | None = None,
     usage_paths: dict[str, tuple[str, str]] | None = None,
     pinned: set[str] | None = None,
 ) -> list[PartitionPlan]:
@@ -280,21 +294,20 @@ def plan_eviction(
     Plan, for each partition, which mirrored blobs to evict and which blobs never to copy. Deletes nothing.
 
     Writes every blob to evict or skip to ``output`` (``EVICTION_PLAN_PATH`` by default), one per line, with
-    its partition, size, upload time, bytes sent and score. ``asset_usage`` defaults to the archive's use over
-    every week the summaries hold, or the last ``weeks`` weeks. ``usage_paths`` defaults to the paths that use
-    is counted under, and ``pinned`` to the content IDs the pipelines qualify.
+    its partition, size, upload time, accesses and score. ``asset_accesses`` defaults to each asset's downloads
+    and views over all history. ``usage_paths`` defaults to the paths they are counted under, and ``pinned`` to
+    the content IDs the pipelines qualify.
     """
     # Imported here: the queue package imports this one, through the partitions spec, while it loads.
     from ..queue._fetch_qualifying_aind_content_ids import _fetch_qualifying_aind_content_ids
     from ..queue._fetch_qualifying_lfp_content_ids import _fetch_qualifying_lfp_content_ids
 
     now = datetime.datetime.now(tz=datetime.timezone.utc)
-    if asset_usage is None:
-        since = None if weeks is None else (now - datetime.timedelta(weeks=weeks)).date()
-        asset_usage = load_asset_usage(since=since)
-        if len(asset_usage) < MINIMUM_USED_PATHS:
+    if asset_accesses is None:
+        asset_accesses = load_asset_accesses()
+        if len(asset_accesses) < MINIMUM_USED_PATHS:
             message = (
-                f"Only {len(asset_usage):,} asset paths were used, fewer than "
+                f"Only {len(asset_accesses):,} assets were ever accessed, fewer than "
                 f"{MINIMUM_USED_PATHS:,}. The usage download is likely incomplete, so nothing is planned."
             )
             raise RuntimeError(message)
@@ -302,25 +315,31 @@ def plan_eviction(
         usage_paths = load_usage_paths()
     if pinned is None:
         pinned = set(_fetch_qualifying_aind_content_ids()) | set(_fetch_qualifying_lfp_content_ids())
-    new_after = (now - datetime.timedelta(days=grace_days)).strftime("%Y-%m-%dT%H:%M:%S")
 
     # Every partition's blobs are gathered before any is credited, since a path's versions can be on either.
     partition_candidates: dict[str, list[Candidate]] = {}
     for head, partition in sorted(BLOBS_HEAD_TO_PARTITION.items()):
         partition_candidates.setdefault(partition, []).extend(
-            _head_candidates(head=head, partition=partition, pinned=pinned, new_after=new_after)
+            _head_candidates(
+                head=head,
+                partition=partition,
+                pinned=pinned,
+                now=now,
+                grace_days=grace_days,
+                small_bytes=small_bytes,
+            )
         )
     credited = credit_usage(
         candidates=[candidate for candidates in partition_candidates.values() for candidate in candidates],
         usage_paths=usage_paths,
-        asset_usage=asset_usage,
+        asset_accesses=asset_accesses,
     )
-    sent = {candidate.key: candidate.bytes_sent for candidate in credited if candidate.bytes_sent}
+    accessed = {candidate.key: candidate.accesses for candidate in credited if candidate.accesses}
     plans = [
         rank_partition(
             partition=partition,
             candidates=[
-                dataclasses.replace(candidate, bytes_sent=sent.get(candidate.key, 0)) for candidate in candidates
+                dataclasses.replace(candidate, accesses=accessed.get(candidate.key, 0)) for candidate in candidates
             ],
             disk=partition_disk(partition),
             target=target,
@@ -342,7 +361,7 @@ def plan_eviction(
                         action,
                         str(candidate.size),
                         candidate.last_modified,
-                        str(candidate.bytes_sent),
+                        str(candidate.accesses),
                         f"{candidate.score:.6g}",
                     )
                     stream.write("\t".join(fields) + "\n")
@@ -363,13 +382,13 @@ def describe_plan(plan: PartitionPlan, /) -> str:
     kept_mirrored = [row for row in plan.kept if row.mirrored]
     to_copy = [row for row in plan.kept if not row.mirrored]
     state = "over" if plan.triggered else "under"
-    cutoff = "every blob fits" if plan.cutoff is None else f"lowest score kept {plan.cutoff:.3g}"
+    cutoff = "every blob fits" if plan.cutoff is None else f"highest score kept {plan.cutoff:.3g}"
     lines = [
         f"Partition {plan.partition}: {terabytes(plan.used_bytes)} of {terabytes(plan.size_bytes)} used "
         f"({plan.used_bytes / plan.size_bytes:.1%}), {state} the trigger. {terabytes(plan.other_bytes)} is not "
         f"mirrored blobs, which leaves {terabytes(plan.budget_bytes)} for blobs at the target.",
         f"  Keep {total(plan.kept)}: {total(kept_mirrored)} mirrored and {total(to_copy)} still to copy "
-        f"({sum(row.protected for row in plan.kept):,} new or pinned). {cutoff}.",
+        f"({sum(row.protected for row in plan.kept):,} new, small or pinned). {cutoff}.",
         f"  Evict {total(plan.evict)}. Never copy {total(plan.skip)}.",
     ]
     text = "\n".join(lines)
@@ -395,7 +414,7 @@ def evict_blobs(
     *, plans: list[PartitionPlan], target: float = 0.90, ledger_path: pathlib.Path | None = None
 ) -> list[Eviction]:
     """
-    Delete the blobs to evict of each partition over its trigger, least used first, until it is at ``target``.
+    Delete the blobs to evict of each partition over its trigger, highest score first, until it is at ``target``.
 
     A partition under its trigger keeps them, though the blob backup no longer copies them. Each deletion takes
     the blob's cached checksum and any directory it leaves empty, and is appended to ``ledger_path``
@@ -414,7 +433,7 @@ def evict_blobs(
             continue
         blobs_directory = MIRROR_ROOT / plan.partition / "s3dandiarchive" / "blobs"
         # Usage is counted down by each deletion, and read again now and then for what else writes to the partition.
-        for number, candidate in enumerate(sorted(plan.evict, key=lambda row: (row.score, row.last_modified))):
+        for number, candidate in enumerate(sorted(plan.evict, key=lambda row: row.score, reverse=True)):
             if number % _USAGE_CHECK_EVERY == 0:
                 used, size = partition_disk(plan.partition)
             if used <= target * size:

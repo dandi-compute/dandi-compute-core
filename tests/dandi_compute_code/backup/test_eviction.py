@@ -1,4 +1,3 @@
-import datetime
 import gzip
 import io
 import json
@@ -13,7 +12,7 @@ from dandi_compute_code.backup import (
     credit_usage,
     describe_plan,
     evict_blobs,
-    load_asset_usage,
+    load_asset_accesses,
     load_usage_paths,
     plan_eviction,
     rank_partition,
@@ -24,13 +23,16 @@ _OLD = "2025-01-01T00:00:00.000Z"
 _NEWER = "2025-06-01T00:00:00.000Z"
 
 
-def _candidate(name: str, *, size: int = 10, sent: int = 0, mirrored: bool = True, **fields) -> Candidate:
+def _candidate(
+    name: str, *, size: int = 10, accesses: int = 0, age_days: float = 365.0, mirrored: bool = True, **fields
+) -> Candidate:
     values = dict(
         key=f"blobs/000/000/{name}",
         size=size,
         mirrored=mirrored,
         last_modified=_OLD,
-        bytes_sent=sent,
+        age_days=age_days,
+        accesses=accesses,
         protected=False,
     )
     values.update(fields)
@@ -45,32 +47,53 @@ def _names(rows: list[Candidate]) -> list[str]:
 @pytest.mark.parametrize(
     ("candidates", "expected_kept", "expected_evict", "expected_skip"),
     [
-        # Room for two of the four at 10 bytes each: the two most used for their size stay.
+        # Room for two of the four at 10 bytes each: the two most accessed stay.
         (
-            [_candidate("a", sent=50), _candidate("b", sent=5), _candidate("c", sent=500), _candidate("d")],
+            [
+                _candidate("a", accesses=50),
+                _candidate("b", accesses=5),
+                _candidate("c", accesses=500),
+                _candidate("d"),
+            ],
             ["a", "c"],
             ["b", "d"],
             [],
         ),
         # A protected blob stays whatever its use, and takes its room first.
         (
-            [_candidate("a", sent=50), _candidate("b", protected=True), _candidate("c", sent=500)],
+            [_candidate("a", accesses=50), _candidate("b", protected=True), _candidate("c", accesses=500)],
             ["b", "c"],
             ["a"],
             [],
         ),
         # An unused blob not mirrored yet is skipped, not evicted.
-        ([_candidate("a", sent=50), _candidate("b", sent=40), _candidate("c", mirrored=False)], ["a", "b"], [], ["c"]),
-        # Between equal scores the older goes first.
         (
-            [_candidate("a", last_modified=_NEWER), _candidate("b"), _candidate("c", sent=500)],
+            [_candidate("a", accesses=50), _candidate("b", accesses=40), _candidate("c", mirrored=False)],
+            ["a", "b"],
+            [],
+            ["c"],
+        ),
+        # Between blobs as large and as used, the older goes first.
+        (
+            [_candidate("a", age_days=100.0), _candidate("b", age_days=500.0), _candidate("c", accesses=500)],
             ["a", "c"],
             ["b"],
             [],
         ),
+        # Between blobs as old and as used, the larger goes first.
+        (
+            [_candidate("a", size=15), _candidate("b", size=5), _candidate("c", size=5)],
+            ["b", "c"],
+            ["a"],
+            [],
+        ),
         # Strictly by rank: once one does not fit, a smaller one ranked below it does not stay either.
         (
-            [_candidate("a", size=15, sent=150), _candidate("b", size=10, sent=50), _candidate("c", size=2, sent=2)],
+            [
+                _candidate("a", size=15, accesses=150),
+                _candidate("b", size=10, accesses=50),
+                _candidate("c", size=2),
+            ],
             ["a"],
             ["b", "c"],
             [],
@@ -105,22 +128,28 @@ def test_rank_partition_keeps_everything_that_fits() -> None:
 
 
 @pytest.mark.ai_generated
-@pytest.mark.parametrize(("since", "expected"), [(datetime.date(2025, 1, 1), 42), (None, 1042)])
-def test_load_asset_usage_sums_the_weeks_since(tmp_path, since, expected) -> None:
-    table = "week_start\tsub-1/a.nwb\tsub-2/b.nwb\n2024-01-01\t1000\t7\n2025-06-02\t30\t0\n2025-06-09\t12\t0\n"
+def test_load_asset_accesses_counts_downloads_and_views(tmp_path) -> None:
+    tables = {
+        "000123": (
+            "asset_path\tbytes_sent\tnumber_of_requests\tnumber_of_downloads\tnumber_of_views\n"
+            "sub-1/a.nwb\t1000\t900\t30\t12\n"
+            "sub-2/b.nwb\t10\t5\t<50\t0\n"
+            "sub-3/c.nwb\t0\t0\t0\t0\n"
+        ),
+        # A table without the counts: an asset that sent any bytes counts as accessed once.
+        "000456": "asset_path\tbytes_sent\nd.nwb\t500\ne.nwb\t0\n",
+    }
     archive = tmp_path / "content.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
-        data = table.encode()
-        member = tarfile.TarInfo("content/summaries/000123/by_asset_per_week.tsv")
-        member.size = len(data)
-        tar.addfile(member, io.BytesIO(data))
+        for dandiset_id, table in tables.items():
+            data = table.encode()
+            member = tarfile.TarInfo(f"content/summaries/{dandiset_id}/by_asset.tsv")
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
 
-    usage = load_asset_usage(since=since, url=archive.as_uri())
+    accesses = load_asset_accesses(archive.as_uri())
 
-    expected_usage = {("000123", "sub-1/a.nwb"): expected}
-    if since is None:
-        expected_usage[("000123", "sub-2/b.nwb")] = 7
-    assert usage == expected_usage
+    assert accesses == {("000123", "sub-1/a.nwb"): 42, ("000123", "sub-2/b.nwb"): 25, ("000456", "d.nwb"): 1}
 
 
 @pytest.mark.ai_generated
@@ -140,13 +169,31 @@ def test_credit_usage_gives_a_paths_use_to_its_newest_blob() -> None:
     candidates = [_candidate("v1"), _candidate("v2", last_modified=_NEWER), _candidate("other")]
     usage_paths = {"v1": ("000123", "a.nwb"), "v2": ("000123", "a.nwb"), "other": ("000123", "b.nwb")}
 
-    credited = credit_usage(candidates=candidates, usage_paths=usage_paths, asset_usage={("000123", "a.nwb"): 42})
+    credited = credit_usage(candidates=candidates, usage_paths=usage_paths, asset_accesses={("000123", "a.nwb"): 42})
 
-    assert [candidate.bytes_sent for candidate in credited] == [0, 42, 0]
+    assert [candidate.accesses for candidate in credited] == [0, 42, 0]
 
 
 @pytest.mark.ai_generated
-def test_plan_eviction_writes_the_blobs_to_evict_and_skip(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("small_bytes", "expected_actions", "expected_kept"),
+    [
+        (
+            1,
+            [
+                ("blobs/000/111/unused", "evict"),
+                ("blobs/000/111/used", "evict"),
+                ("blobs/0ff/222/not-mirrored", "skip"),
+            ],
+            ["pinned"],
+        ),
+        # Every blob is under 11 bytes, so every one is kept whatever its use.
+        (11, [], ["not-mirrored", "pinned", "unused", "used"]),
+    ],
+)
+def test_plan_eviction_writes_the_blobs_to_evict_and_skip(
+    tmp_path, monkeypatch, small_bytes, expected_actions, expected_kept
+) -> None:
     mirror_root = tmp_path / "mirror"
     blobs = mirror_root / "001" / "s3dandiarchive" / "blobs"
     bucket = {
@@ -176,27 +223,24 @@ def test_plan_eviction_writes_the_blobs_to_evict_and_skip(tmp_path, monkeypatch)
 
     plans = plan_eviction(
         target=0.6,
+        small_bytes=small_bytes,
         output=output,
-        asset_usage={("000123", "used.nwb"): 1000},
+        asset_accesses={("000123", "used.nwb"): 1000},
         usage_paths={"used": ("000123", "used.nwb")},
         pinned={"pinned"},
     )
 
     rows = [line.split("\t") for line in output.read_text().splitlines()]
-    assert rows[0] == ["key", "partition", "action", "size", "last_modified", "bytes_sent", "score"]
+    assert rows[0] == ["key", "partition", "action", "size", "last_modified", "accesses", "score"]
     actions = sorted((row[0], row[2]) for row in rows[1:])
-    assert actions == [
-        ("blobs/000/111/unused", "evict"),
-        ("blobs/000/111/used", "evict"),
-        ("blobs/0ff/222/not-mirrored", "skip"),
-    ]
-    assert _names(plans[0].kept) == ["pinned"]
+    assert actions == expected_actions
+    assert _names(plans[0].kept) == expected_kept
     assert plans[0].triggered is True
 
 
 @pytest.mark.ai_generated
 def test_plan_eviction_refuses_too_little_usage(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(_eviction, "load_asset_usage", lambda since: {("000123", "used.nwb"): 1000})
+    monkeypatch.setattr(_eviction, "load_asset_accesses", lambda: {("000123", "used.nwb"): 1000})
     output = tmp_path / "eviction_plan.tsv"
 
     with pytest.raises(RuntimeError, match="likely incomplete"):
@@ -251,9 +295,9 @@ def test_evict_blobs_deletes_the_least_used_until_the_target(evict_mirror, tmp_p
     cache = paths["ccc-old"].parent / ".ccc-old.checksum"
     cache.touch()
     evict = [
-        _candidate("aaa-unused", key="blobs/000/aaa/aaa-unused", last_modified=_NEWER),
-        _candidate("bbb-used", key="blobs/000/bbb/bbb-used", sent=500),
-        _candidate("ccc-old", key="blobs/000/ccc/ccc-old", last_modified=_OLD),
+        _candidate("aaa-unused", key="blobs/000/aaa/aaa-unused", age_days=100.0),
+        _candidate("bbb-used", key="blobs/000/bbb/bbb-used", accesses=500),
+        _candidate("ccc-old", key="blobs/000/ccc/ccc-old", age_days=500.0),
     ]
     ledger = tmp_path / "evicted.tsv"
 

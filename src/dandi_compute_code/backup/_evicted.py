@@ -3,7 +3,7 @@ The blobs kept off the mirror so that each partition stays under its target shar
 
 A one-off script ranks every blob of the bucket by its use (dandi/access-summaries) and writes the plan to
 ``EVICTION_PLAN_PATH``, a tab-separated file with the columns ``key``, ``partition``, ``action``, ``size``,
-``last_modified``, ``bytes_sent`` and ``score``. Its ``action`` is ``evict`` for a mirrored blob to delete,
+``last_modified``, ``accesses`` and ``score``. Its ``action`` is ``evict`` for a mirrored blob to delete,
 and ``skip`` for one never copied that would be deleted if it were. The blob backup copies neither.
 
 Another one-off script deletes the ``evict`` blobs. It appends one line per blob to ``EVICTED_PATH``, with
