@@ -6,6 +6,7 @@ from ._dandi import (
     backup_dandi_nonblobs,
     backup_dandi_zarr,
     cleanup_misplaced_dandi_blobs,
+    is_embargoed,
     verify_dandi_blobs,
 )
 from ._display import update_display
@@ -26,6 +27,7 @@ __all__ = [
     "compose_check_email",
     "copy_and_record",
     "is_checksum_cache",
+    "is_embargoed",
     "report_blob_copies",
     "report_pending_deletions",
     "update_display",

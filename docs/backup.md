@@ -66,6 +66,12 @@ for each blob it copies, and still downloads into a temporary file. Until Decemb
 close to a million a day, to copy a few hundred. When a prefix cannot be listed, the task still copies that
 prefix the old way.
 
+The mirror holds public blobs only. An embargoed blob is listed to anyone, but the bucket refuses to let anyone
+without credentials read it. So before copying, each blob is asked for anonymously with one HEAD request. A blob
+the bucket refuses is printed as `[EMBARGOED]` and not copied. s5cmd also runs with `--no-sign-request`, so it
+cannot read an embargoed blob either, whatever credentials the cluster holds. The priority blob backup copies
+the same way. A blob released from its embargo becomes readable and is copied at the next run.
+
 `backup_priority_blobs_deployment.sh` runs `dandicompute backup priority-blobs`. It fetches the content IDs
 that qualify for the AIND ephys pipeline and copies each one the mirror does not hold yet, to the path
 `resolve_blob_path` expects. A new qualifying asset then does not wait for the blob array, which can take
