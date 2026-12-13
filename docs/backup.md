@@ -281,6 +281,31 @@ The blobs evicted first are the largest, the least used and have been around the
 The blobs are kept from the lowest score up until the room for blobs is spent. A mirrored blob outside it is
 evicted, highest score first. A blob not mirrored yet is never copied.
 
+### Why this score
+
+The score is the disk a blob has taken, in GB-years, per time it was used. Keeping a blob costs its size for as
+long as it is kept, and what that buys is its use. So evicting the highest scores frees the most room for the
+least use lost. The `+ 1` keeps the score finite for a blob never accessed, which then ranks by its size and age
+alone.
+
+It was checked against a sample of the bucket in December 2026: 12,812 blobs (19.1 TB, about 1.3% of the bucket),
+of which 664 (13.2 TB) are old and large enough to be scored.
+
+- **The scores spread widely and rarely tie.** They span about five orders of magnitude, from 0.003 to 800, with a
+  median near 1. 663 of the 664 scores are distinct, so the order is decided by the data and not by ties.
+- **Accesses decide most of the order.** The rank correlation of the score is 0.82 with fewer accesses, 0.31 with
+  age and 0.26 with size. Size and age order the blobs that are used alike.
+- **The first blobs to go are large, old and never accessed.** About 31% of the scored bytes were never accessed.
+  Nearly all of them (251 of 253 blobs, 4.0 of 4.1 TB) are not tied to any current asset path in either
+  dandi-cache mapping, so they are earlier versions of assets or assets since removed.
+  Evicting the top 5%, 10% or 20% of the scored bytes takes 6, 13 and 33 blobs, with a median size of 80 to 118 GB
+  and a median age of 5 years. None of them was ever accessed. Bringing partition 001 from 93% to 90% takes about
+  5% of its scored bytes.
+- **The exact form matters little where the cut falls.** Weighting the accesses by their square root or their
+  square instead evicts the same bytes up to the top 10%, and 82% to 100% of them at the top 25%. Leaving age out keeps 58% to 69% of them, all still
+  never accessed. Counting accesses per GB rather than per blob would instead evict blobs used up to 311 times,
+  since it penalizes large files that are downloaded regularly. So accesses are counted per blob.
+
 ### How it works
 
 `dandicompute backup evict` (run every day at 20:00 by `slurm/evict_blobs_deployment.sh`) applies the policy to
