@@ -398,6 +398,8 @@ def evict_blobs(
     (``EVICTED_PATH`` by default). A blob whose copy is gone or not of the planned size is left alone.
     """
     ledger_path = ledger_path or EVICTED_PATH
+    # Written with its header before any deletion, so the runner can publish it beside the plan from the start.
+    _append_rows(path=ledger_path, columns=EVICTED_COLUMNS, rows=[])
     job = current_job()
     evictions = []
     for plan in plans:

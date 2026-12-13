@@ -283,5 +283,5 @@ def test_evict_blobs_leaves_a_partition_under_its_trigger_and_a_resized_copy(
     evictions = evict_blobs(plans=[_plan(evict=[candidate], triggered=triggered)], target=0.9, ledger_path=ledger)
 
     assert path.exists()
-    assert not ledger.exists()
+    assert ledger.read_text() == "time\tevent\tkey\tpath\tsize\tjob\n"
     assert (evictions[0].evicted, evictions[0].gone, evictions[0].resized) == (0, expected_gone, expected_resized)
