@@ -263,6 +263,27 @@ def test_dispatch_script_sets_no_signal_when_the_capsule_asks_for_none(base_dire
 
 
 @pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("time_min", "expected_directive"), [("12:00:00", "#SBATCH --time-min=12:00:00\n"), ("", None)]
+)
+def test_dispatch_script_sets_time_min_only_when_configured(
+    base_directory: pathlib.Path, time_min: str, expected_directive: str | None
+) -> None:
+    """A configured time_min lets SLURM start a task shortened before a reservation, and is left out otherwise."""
+    result = _dispatch(
+        base_directory=base_directory,
+        code_dir_paths=_AIND_CODE_DIR_PATHS,
+        dispatch_config=DispatchConfig(pipeline="aind+ephys", time_min=time_min),
+    )
+
+    script = _script(result)
+    if expected_directive is None:
+        assert "--time-min" not in script
+    else:
+        assert expected_directive in script
+
+
+@pytest.mark.ai_generated
 def test_dispatch_submits_the_generated_script_with_sbatch(base_directory: pathlib.Path) -> None:
     """The array script is what gets handed to sbatch."""
     with mock.patch(

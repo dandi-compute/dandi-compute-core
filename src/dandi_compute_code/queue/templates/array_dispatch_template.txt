@@ -5,7 +5,8 @@
 #SBATCH --cpus-per-task={{ cpus_per_task }}
 #SBATCH --partition={{ partition }}
 #SBATCH --time={{ time_limit }}
-#SBATCH --array={{ array_specification }}
+{% if time_min %}#SBATCH --time-min={{ time_min }}
+{% endif %}#SBATCH --array={{ array_specification }}
 #SBATCH --open-mode=append
 #SBATCH --requeue
 {% if signal %}#SBATCH --signal={{ signal }}

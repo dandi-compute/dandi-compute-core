@@ -6,7 +6,8 @@ the pipeline dispatches apart from the rest. This module reads those array jobs'
 of the packaged pipeline configuration, filling in defaults for a pipeline that declares no
 ``dispatch`` block of its own.
 
-Only the queue limits are configurable. An array task runs its capsule's ``submit.sh``
+Only the queue limits and the shortest time limit a task may start under (``time_min``) are
+configurable. An array task runs its capsule's ``submit.sh``
 directly, so the task's allocation is the one the capsule actually gets. Those resource
 requests are therefore read back out of the pipeline's own submission template rather than
 configured a second time here, which keeps the template the single place they are written.
@@ -86,9 +87,11 @@ class DispatchConfig:
 
     A dispatcher serves a whole pipeline, or one parameter set of it when ``params_key`` is
     set, in which case it runs apart from the pipeline's own dispatcher under limits of its
-    own. The two limits are configured. The resource requests are not: an array task runs its
-    capsule's ``submit.sh`` directly, so they are read back out of the pipeline's own
-    submission template by :meth:`from_pipeline_config` to match what the capsule asks for.
+    own. The two limits and ``time_min`` are configured. ``time_min`` is empty unless the
+    pipeline sets it, and is then rendered as ``--time-min``. The resource requests are not
+    configured: an array task runs its capsule's ``submit.sh`` directly, so they are read
+    back out of the pipeline's own submission template by :meth:`from_pipeline_config` to
+    match what the capsule asks for.
     """
 
     pipeline: str
@@ -100,6 +103,8 @@ class DispatchConfig:
     cpus_per_task: int = _FALLBACK_CPUS_PER_TASK
     time_limit: str = _FALLBACK_TIME_LIMIT
     signal: str = ""
+    #: Values are in pipeline_configs.json, which cannot hold comments. docs/dispatch.md explains them.
+    time_min: str = ""
 
     def __post_init__(self) -> None:
         if self.max_concurrent < 1:
@@ -184,6 +189,7 @@ class DispatchConfig:
             cpus_per_task=int(cpus_per_task) if cpus_per_task is not None else _FALLBACK_CPUS_PER_TASK,
             time_limit=resources.get("time") or _FALLBACK_TIME_LIMIT,
             signal=resources.get("signal", ""),
+            time_min=dispatch.get("time_min") or "",
         )
         return dispatch_config
 
