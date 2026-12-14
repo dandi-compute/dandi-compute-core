@@ -20,6 +20,7 @@ def generate_array_dispatch_script(
     dandiset_id: str,
     manifest_file_path: str,
     signal: str = "",
+    time_min: str = "",
     keep_task_directory: bool = False,
 ) -> None:
     """
@@ -58,6 +59,9 @@ def generate_array_dispatch_script(
         The ``--signal`` the capsule asks for, so that it is warned ahead of its time limit.
         SLURM sends it to the array task's batch shell, which passes it on to the capsule.
         Left out of the array's header when empty.
+    time_min : str, optional
+        The ``--time-min`` of each array task, the shortest time limit SLURM may start it
+        under. Left out of the array's header when empty.
     keep_task_directory : bool, optional
         When ``True``, each task leaves its working tree on disk for debugging
         instead of removing it.
@@ -76,6 +80,7 @@ def generate_array_dispatch_script(
         dandiset_id=dandiset_id,
         manifest_file_path=manifest_file_path,
         signal=signal,
+        time_min=time_min,
         keep_task_directory=keep_task_directory,
     )
     script_file_path.write_text(data=f"{script}\n")

@@ -9,7 +9,8 @@
             },
             "dispatch": {
                 "max_concurrent": 2,
-                "max_array_tasks": 500
+                "max_array_tasks": 500,
+                "time_min": "12:00:00"
             },
             "params_dispatch": {
                 "lupin": {
@@ -28,7 +29,8 @@
             },
             "dispatch": {
                 "max_concurrent": 2,
-                "max_array_tasks": 500
+                "max_array_tasks": 500,
+                "time_min": "36:00:00"
             }
         }
     }

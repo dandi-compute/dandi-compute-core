@@ -90,7 +90,8 @@ Each pipeline's dispatcher is configured in `src/dandi_compute_code/queue/pipeli
 ```json
 "dispatch": {
     "max_concurrent": 2,
-    "max_array_tasks": 500
+    "max_array_tasks": 500,
+    "time_min": "12:00:00"
 },
 "params_dispatch": {
     "lupin": {
@@ -104,9 +105,26 @@ Each pipeline's dispatcher is configured in `src/dandi_compute_code/queue/pipeli
 
 `max_array_tasks` caps how many capsules one array may hold, with the rest staying pending for the next dispatch. Set it to `null` for no upper bound, which places every pending capsule in one array and relies on the cluster's own `MaxArraySize` being large enough. An omitted key is not the same as `null`: it takes the default of 500.
 
-`params_dispatch` names the parameter sets the pipeline dispatches apart, each with the same two limits for its own dispatcher. A limit an entry leaves out is taken from the pipeline's `dispatch` block. The keys have to be among the pipeline's `params`. It is validated by the `ParamsDispatch` class.
+`time_min` is the shortest time limit SLURM may start an array task under. It is written as SLURM writes times and becomes the array's `--time-min`. It is left out of the array when the pipeline does not set it, which is the default. See [Starting before a maintenance reservation](#starting-before-a-maintenance-reservation).
 
-Those limits are the whole of what is configurable, per the section above. A pipeline that declares no `dispatch` block still dispatches, on the built-in defaults.
+`params_dispatch` names the parameter sets the pipeline dispatches apart, each with the same settings for its own dispatcher. A setting an entry leaves out is taken from the pipeline's `dispatch` block. The keys have to be among the pipeline's `params`. It is validated by the `ParamsDispatch` class.
+
+Those settings are the whole of what is configurable, per the section above. A pipeline that declares no `dispatch` block still dispatches, on the built-in defaults.
+
+## Starting before a maintenance reservation
+
+SLURM starts no job whose time limit would run into a maintenance reservation. Every array task asks for the 48 hours its capsule's template asks for, so from two days before a maintenance window none of them start. They wait with the reason `ReqNodeNotAvail, Reserved for maintenance`. On 2026-12-13 this held 148 tasks pending, and the running tasks fell from 14 to 2.
+
+With `--time-min`, SLURM may instead start a task under a shorter limit that ends before the reservation, as long as that limit is at least `time_min`. The runner's own dispatcher job, `dc-man`, already does this with 12 hours. A task that starts this way keeps the shortened limit for that run.
+
+| pipeline | `time_min` | why |
+|---|---|---|
+| `aind+ephys` | 12 hours | A capsule cut off by its time limit requeues its task and resumes from the steps that finished (see [AIND time limit and preemption](infrastructure.md#aind-time-limit-and-preemption)). A short run therefore loses little. It matches `dc-man`. |
+| `lfp` | 36 hours | A capsule runs in one process and fails when its time limit is reached, so a run that is cut off starts over. Most runs take minutes. The longest so far took 29.2 hours for a 689 GB file, and a 64 GB file took 4.1 hours. 36 hours leaves room above that. |
+
+The warning an AIND capsule asks for (`--signal=B:USR1@600`) is timed from the end of the task's actual limit, so a shortened task is still warned ten minutes before it ends. Each such requeue counts against the capsule's cap of six (`SLURM_RESTART_COUNT`). A capsule that only ever starts shortened therefore runs for at least seven 12 hour attempts, 3.5 days, before it fails, against two weeks at the full limit. That is only reached when maintenance windows keep shortening the same capsule.
+
+Arrays already in the queue keep the settings they were submitted with. Give a pending array a `time_min` with `scontrol update JobId={array job} TimeMin=12:00:00`.
 
 ## Running a dispatch
 

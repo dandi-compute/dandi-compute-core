@@ -131,6 +131,17 @@ classes:
         minimum_value: 1
         required: false
 
+      time_min:
+        description: >-
+          The `--time-min` of each array task, as SLURM writes it (for example "12:00:00").
+          With it SLURM may start a task under a shorter time limit, no lower than this,
+          when that lets the task finish before a maintenance reservation. Without it a task
+          waits until its full `--time` fits. Leave it out for a pipeline whose capsules
+          cannot resume a run that was cut short.
+        range: string
+        pattern: "^(?:\\d+-)?\\d+(?::\\d+){0,2}$"
+        required: false
+
   ParamsDispatch:
     description: >-
       The dispatcher limits of one parameter set run apart from the rest of its pipeline.

@@ -115,6 +115,14 @@ classes:
         minimum_value: 1
         required: false
 
+      time_min:
+        description: >-
+          The `--time-min` of each array task, the shortest time limit SLURM may start it
+          under so that it fits before a maintenance reservation. Empty when the pipeline
+          sets none, in which case the array's header leaves the directive out.
+        range: string
+        required: false
+
   DispatchedArray:
     description: >-
       One array job, covering the capsules of a pipeline that request the same resources.

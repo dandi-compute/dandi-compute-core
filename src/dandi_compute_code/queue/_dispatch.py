@@ -482,6 +482,7 @@ def dispatch_pipeline_jobs(
             dandiset_id=dandiset_id,
             manifest_file_path=str(manifest_file_path.absolute()),
             signal=resources.signal,
+            time_min=dispatch_config.time_min,
             keep_task_directory=test,
         )
 

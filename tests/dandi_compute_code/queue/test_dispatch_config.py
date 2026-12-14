@@ -10,7 +10,7 @@ _PIPELINE_CONFIG = {
     "pipelines": {
         "aind+ephys": {
             "params": ["default", "lupin", "dartsort"],
-            "dispatch": {"max_concurrent": 3, "max_array_tasks": 40},
+            "dispatch": {"max_concurrent": 3, "max_array_tasks": 40, "time_min": "12:00:00"},
             "params_dispatch": {"lupin": {"max_concurrent": 12}},
         },
         "unbounded": {"params": ["default"], "dispatch": {"max_array_tasks": None}},
@@ -181,9 +181,9 @@ def test_packaged_configuration_declares_no_resource_settings() -> None:
     pipelines = PipelineQueue.load_pipeline_config()["pipelines"]
 
     for pipeline_data in pipelines.values():
-        assert set(pipeline_data.get("dispatch", {})) <= {"max_concurrent", "max_array_tasks"}
+        assert set(pipeline_data.get("dispatch", {})) <= {"max_concurrent", "max_array_tasks", "time_min"}
         for params_dispatch in pipeline_data.get("params_dispatch", {}).values():
-            assert set(params_dispatch) <= {"max_concurrent", "max_array_tasks"}
+            assert set(params_dispatch) <= {"max_concurrent", "max_array_tasks", "time_min"}
 
 
 @pytest.mark.ai_generated
@@ -247,3 +247,50 @@ def test_resources_fall_back_when_a_pipeline_has_no_packaged_template() -> None:
 
     assert dispatch_config.memory == "16GB"
     assert dispatch_config.time_limit == "48:00:00"
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("pipeline", "params_key", "expected_time_min"),
+    [
+        ("aind+ephys", None, "12:00:00"),
+        ("aind+ephys", "lupin", "12:00:00"),
+        ("bare", None, ""),
+    ],
+)
+def test_from_pipeline_config_reads_time_min(pipeline: str, params_key: str | None, expected_time_min: str) -> None:
+    """A dedicated dispatcher inherits the pipeline's time_min unless it sets its own, and none is set by default."""
+    dispatch_config = DispatchConfig.from_pipeline_config(
+        pipeline=pipeline, pipeline_config=_PIPELINE_CONFIG, params_key=params_key
+    )
+
+    assert dispatch_config.time_min == expected_time_min
+
+
+@pytest.mark.ai_generated
+def test_from_pipeline_config_reads_a_dedicated_dispatchers_own_time_min() -> None:
+    """A dedicated dispatcher's own time_min wins over the pipeline's."""
+    pipeline_config = {
+        "pipelines": {
+            "aind+ephys": {
+                "params": ["default", "dartsort"],
+                "dispatch": {"time_min": "12:00:00"},
+                "params_dispatch": {"dartsort": {"time_min": "1-00:00:00"}},
+            }
+        }
+    }
+    dispatch_config = DispatchConfig.from_pipeline_config(
+        pipeline="aind+ephys", pipeline_config=pipeline_config, params_key="dartsort"
+    )
+
+    assert dispatch_config.time_min == "1-00:00:00"
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(("pipeline", "expected_time_min"), [("aind+ephys", "12:00:00"), ("lfp", "36:00:00")])
+def test_packaged_configuration_sets_time_min(pipeline: str, expected_time_min: str) -> None:
+    """Every packaged dispatcher may start shortened ahead of a maintenance reservation."""
+    for dispatch_config in DispatchConfig.all_from_pipeline_config(
+        pipeline=pipeline, pipeline_config=PipelineQueue.load_pipeline_config()
+    ):
+        assert dispatch_config.time_min == expected_time_min
