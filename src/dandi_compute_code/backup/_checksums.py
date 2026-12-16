@@ -46,7 +46,7 @@ import xml.etree.ElementTree
 
 import beartype
 
-from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, ChecksumCoverageRecord, write_coverage
+from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, ChecksumCoverageRecord, write_checksum_coverage
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, S5CMD
 from ._not_in_bucket import (
     GRACE_DAYS,
@@ -899,7 +899,7 @@ def verify_dandi_blob_checksums(
 
     record = _coverage_record(head=head, counts=counts, started=started, rehash_older_than_days=rehash_older_than_days)
     try:
-        path = write_coverage(record, directory=coverage_directory or CHECKSUM_COVERAGE_DIRECTORY)
+        path = write_checksum_coverage(record, directory=coverage_directory or CHECKSUM_COVERAGE_DIRECTORY)
         print(f"\nCoverage of head {head} written to {path}")
     except OSError as error:
         print(f"\n[COVERAGE NOT WRITTEN] head {head}: {error}", flush=True)

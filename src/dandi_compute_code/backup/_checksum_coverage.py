@@ -68,7 +68,7 @@ class ChecksumCoverageRecord:
 
 
 @beartype.beartype
-def write_coverage(record: ChecksumCoverageRecord, /, *, directory: pathlib.Path) -> pathlib.Path:
+def write_checksum_coverage(record: ChecksumCoverageRecord, /, *, directory: pathlib.Path) -> pathlib.Path:
     """Write the record to ``{directory}/{head}.json``, replacing the last run's at once."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{record.head}.json"
@@ -88,7 +88,7 @@ def _read_record(path: pathlib.Path, /) -> dict | None:
 
 
 @beartype.beartype
-def summarize_coverage(*, directory: pathlib.Path, now: datetime.datetime) -> dict:
+def summarize_checksum_coverage(*, directory: pathlib.Path, now: datetime.datetime) -> dict:
     """
     The last record of each head, flagged ``stale`` when missing or older than ``STALE_DAYS``, and their total.
 

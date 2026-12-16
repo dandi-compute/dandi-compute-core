@@ -9,7 +9,7 @@ import beartype
 import tabulate2
 import yaml
 
-from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, summarize_coverage
+from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, summarize_checksum_coverage
 from ._checksums import REHASH_DAYS, is_checksum_cache
 from ._dandi import blob_head_placement, count_blob_head_subdirectories
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, S5CMD
@@ -129,7 +129,7 @@ def update_display(use_cache: bool = True) -> None:
     readme_lines += ["", "", ""]
     readme_lines += json_to_markdown_table(json_table=_build_blob_heads_table_json(blob_heads_json=blob_heads_json))
 
-    checksums_json = summarize_coverage(directory=CHECKSUM_COVERAGE_DIRECTORY, now=now_datetime)
+    checksums_json = summarize_checksum_coverage(directory=CHECKSUM_COVERAGE_DIRECTORY, now=now_datetime)
     with (data_directory / "checksums.json").open(mode="w") as file_stream:
         json.dump(obj=checksums_json, fp=file_stream, indent=2)
 

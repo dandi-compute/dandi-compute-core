@@ -9,8 +9,8 @@ import pytest
 from dandi_compute_code.backup import (
     ChecksumCoverageRecord,
     build_checksums_table_json,
-    summarize_coverage,
-    write_coverage,
+    summarize_checksum_coverage,
+    write_checksum_coverage,
 )
 
 _NOW = datetime.datetime(2026, 12, 16, 12, tzinfo=datetime.timezone.utc)
@@ -48,16 +48,16 @@ def coverage_directory(tmp_path: pathlib.Path) -> pathlib.Path:
         head = f"{task_id:x}"
         ended = _NOW - datetime.timedelta(days=8 if head == "e" else 1)
         changes = {"finished": False, "stopped_by": "SIGTERM"} if head == "1" else {}
-        write_coverage(_record(head=head, ended=ended, **changes), directory=tmp_path)
+        write_checksum_coverage(_record(head=head, ended=ended, **changes), directory=tmp_path)
     return tmp_path
 
 
 @pytest.mark.ai_generated
 def test_write_coverage_replaces_the_last_record(tmp_path: pathlib.Path) -> None:
-    write_coverage(_record(head="a", ended=_NOW - datetime.timedelta(days=1)), directory=tmp_path)
-    path = write_coverage(_record(head="a", ended=_NOW, current_blobs=95), directory=tmp_path)
+    write_checksum_coverage(_record(head="a", ended=_NOW - datetime.timedelta(days=1)), directory=tmp_path)
+    path = write_checksum_coverage(_record(head="a", ended=_NOW, current_blobs=95), directory=tmp_path)
 
-    summary = summarize_coverage(directory=tmp_path, now=_NOW)
+    summary = summarize_checksum_coverage(directory=tmp_path, now=_NOW)
 
     assert path == tmp_path / "a.json"
     assert [item.name for item in tmp_path.iterdir()] == ["a.json"]
@@ -66,7 +66,7 @@ def test_write_coverage_replaces_the_last_record(tmp_path: pathlib.Path) -> None
 
 @pytest.mark.ai_generated
 def test_summarize_coverage_totals_and_flags_stale_heads(coverage_directory: pathlib.Path) -> None:
-    summary = summarize_coverage(directory=coverage_directory, now=_NOW)
+    summary = summarize_checksum_coverage(directory=coverage_directory, now=_NOW)
 
     total = summary["total"]
     assert (total["mirrored_bytes"], total["current_bytes"]) == (15 * 50 * TB, 15 * 40 * TB)
@@ -79,7 +79,7 @@ def test_summarize_coverage_totals_and_flags_stale_heads(coverage_directory: pat
 
 @pytest.mark.ai_generated
 def test_checksums_table_has_a_row_per_head_and_a_total(coverage_directory: pathlib.Path) -> None:
-    table = build_checksums_table_json(summarize_coverage(directory=coverage_directory, now=_NOW))
+    table = build_checksums_table_json(summarize_checksum_coverage(directory=coverage_directory, now=_NOW))
 
     data = table["data"]
     assert table["subtitle"] == "Checksum Coverage"

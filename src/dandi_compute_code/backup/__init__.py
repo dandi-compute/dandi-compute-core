@@ -1,6 +1,11 @@
 from ._blob_copies import BlobCopiesReport, backfill_blob_copies, copy_and_record, report_blob_copies
 from ._check_email import CheckEmail, compose_check_email
-from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, ChecksumCoverageRecord, summarize_coverage, write_coverage
+from ._checksum_coverage import (
+    CHECKSUM_COVERAGE_DIRECTORY,
+    ChecksumCoverageRecord,
+    summarize_checksum_coverage,
+    write_checksum_coverage,
+)
 from ._checksums import REHASH_DAYS, is_checksum_cache, verify_dandi_blob_checksums
 from ._dandi import (
     backup_dandi_blobs,
@@ -63,12 +68,12 @@ __all__ = [
     "load_usage_paths",
     "plan_eviction",
     "rank_partition",
-    "summarize_coverage",
+    "summarize_checksum_coverage",
     "report_blob_copies",
     "report_pending_deletions",
     "update_display",
     "update_manifest",
     "verify_dandi_blob_checksums",
     "verify_dandi_blobs",
-    "write_coverage",
+    "write_checksum_coverage",
 ]
