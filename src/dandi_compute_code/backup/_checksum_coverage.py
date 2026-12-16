@@ -1,9 +1,9 @@
 """
 How much of the blob mirror has a current checksum, per head and in total.
 
-Each run of ``verify-checksums`` writes what it found for its head to ``COVERAGE_DIRECTORY/{head}.json`` when it
-ends, also when SLURM stops it. The dashboard gathers the sixteen records into ``data/checksums.json`` and a
-table, and the Check backup email gives their total on one line.
+Each run of ``verify-checksums`` writes what it found for its head to ``CHECKSUM_COVERAGE_DIRECTORY/{head}.json``
+when it ends, also when SLURM stops it. The dashboard gathers the sixteen records into ``data/checksums.json``
+and a table, and the Check backup email gives their total on one line.
 
 A blob is current when its checksum matched the bucket and was computed less than the rehash interval ago. The
 figures are those at the end of the run, so a blob it read counts as current and one it did not reach is still
@@ -18,7 +18,7 @@ import pathlib
 import beartype
 
 #: Where each run of ``verify-checksums`` writes the coverage of its head.
-COVERAGE_DIRECTORY = pathlib.Path("/orcd/data/dandi/001/backup/checksum_coverage")
+CHECKSUM_COVERAGE_DIRECTORY = pathlib.Path("/orcd/data/dandi/001/backup/checksum_coverage")
 
 #: A head whose last run ended longer ago than this is flagged. The array is submitted every day.
 STALE_DAYS = 7
@@ -40,7 +40,7 @@ _SUMMED = (
 
 @beartype.beartype
 @dataclasses.dataclass(frozen=True)
-class CoverageRecord:
+class ChecksumCoverageRecord:
     """What one run of ``verify-checksums`` found for its head, as it was when the run ended."""
 
     head: str
@@ -68,7 +68,7 @@ class CoverageRecord:
 
 
 @beartype.beartype
-def write_coverage(record: CoverageRecord, /, *, directory: pathlib.Path) -> pathlib.Path:
+def write_coverage(record: ChecksumCoverageRecord, /, *, directory: pathlib.Path) -> pathlib.Path:
     """Write the record to ``{directory}/{head}.json``, replacing the last run's at once."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{record.head}.json"

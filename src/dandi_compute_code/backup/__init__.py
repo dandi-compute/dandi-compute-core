@@ -1,6 +1,6 @@
 from ._blob_copies import BlobCopiesReport, backfill_blob_copies, copy_and_record, report_blob_copies
 from ._check_email import CheckEmail, compose_check_email
-from ._checksum_coverage import COVERAGE_DIRECTORY, CoverageRecord, summarize_coverage, write_coverage
+from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, ChecksumCoverageRecord, summarize_coverage, write_coverage
 from ._checksums import REHASH_DAYS, is_checksum_cache, verify_dandi_blob_checksums
 from ._dandi import (
     backup_dandi_blobs,
@@ -33,10 +33,10 @@ from ._update_manifest import update_manifest
 
 __all__ = [
     "BlobCopiesReport",
-    "COVERAGE_DIRECTORY",
-    "CoverageRecord",
+    "CHECKSUM_COVERAGE_DIRECTORY",
     "Candidate",
     "CheckEmail",
+    "ChecksumCoverageRecord",
     "EVICTED_PATH",
     "EVICTION_PLAN_PATH",
     "Eviction",

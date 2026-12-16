@@ -61,7 +61,7 @@ def mirror(tmp_path, monkeypatch):
     """A mirror of head 0 with one blob of each kind, and the bucket listing it is checked against."""
     monkeypatch.setattr(_checksums, "_MIRROR_ROOT", tmp_path)
     monkeypatch.setattr(_checksums, "LEDGER_PATH", tmp_path / "checksum_mismatches.tsv")
-    monkeypatch.setattr(_checksums, "COVERAGE_DIRECTORY", tmp_path / "checksum_coverage")
+    monkeypatch.setattr(_checksums, "CHECKSUM_COVERAGE_DIRECTORY", tmp_path / "checksum_coverage")
     monkeypatch.setattr(_checksums, "NOT_IN_BUCKET_RECORD_PATH", tmp_path / "not_in_bucket.tsv")
     monkeypatch.setattr(_checksums, "RECENT_SECONDS", 0)
     blobs_directory = tmp_path / "001" / "s3dandiarchive" / "blobs"
@@ -259,7 +259,7 @@ def test_changed_blob_is_read_again_at_once(mirror):
 def test_blobs_are_read_never_read_first_then_oldest_checksum_first(tmp_path, monkeypatch):
     monkeypatch.setattr(_checksums, "_MIRROR_ROOT", tmp_path)
     monkeypatch.setattr(_checksums, "LEDGER_PATH", tmp_path / "checksum_mismatches.tsv")
-    monkeypatch.setattr(_checksums, "COVERAGE_DIRECTORY", tmp_path / "checksum_coverage")
+    monkeypatch.setattr(_checksums, "CHECKSUM_COVERAGE_DIRECTORY", tmp_path / "checksum_coverage")
     monkeypatch.setattr(_checksums, "NOT_IN_BUCKET_RECORD_PATH", tmp_path / "not_in_bucket.tsv")
     monkeypatch.setattr(_checksums, "RECENT_SECONDS", 0)
     blobs_directory = tmp_path / "001" / "s3dandiarchive" / "blobs"
@@ -728,7 +728,7 @@ def test_deploy_subprocess_without_capture_writes_output_as_it_goes(capfd):
 
 
 def _coverage(head: str = "0") -> dict:
-    return json.loads((_checksums.COVERAGE_DIRECTORY / f"{head}.json").read_text())
+    return json.loads((_checksums.CHECKSUM_COVERAGE_DIRECTORY / f"{head}.json").read_text())
 
 
 @pytest.mark.ai_generated
@@ -750,7 +750,7 @@ def test_each_run_writes_the_coverage_of_its_head(mirror):
     oldest = datetime.datetime.fromisoformat(coverage["oldest_checksum"])
     assert abs(oldest.timestamp() - time.time()) < 60
     assert coverage["rehash_days"] == 90.0
-    assert not list(_checksums.COVERAGE_DIRECTORY.glob(".*"))
+    assert not list(_checksums.CHECKSUM_COVERAGE_DIRECTORY.glob(".*"))
 
     _checksums.verify_dandi_blob_checksums(task_id=0)
 

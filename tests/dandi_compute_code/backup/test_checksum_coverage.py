@@ -6,14 +6,19 @@ import pathlib
 
 import pytest
 
-from dandi_compute_code.backup import CoverageRecord, build_checksums_table_json, summarize_coverage, write_coverage
+from dandi_compute_code.backup import (
+    ChecksumCoverageRecord,
+    build_checksums_table_json,
+    summarize_coverage,
+    write_coverage,
+)
 
 _NOW = datetime.datetime(2026, 12, 16, 12, tzinfo=datetime.timezone.utc)
 TB = 10**12
 
 
-def _record(*, head: str, ended: datetime.datetime, **changes) -> CoverageRecord:
-    record = CoverageRecord(
+def _record(*, head: str, ended: datetime.datetime, **changes) -> ChecksumCoverageRecord:
+    record = ChecksumCoverageRecord(
         head=head,
         started=(ended - datetime.timedelta(hours=12)).isoformat(),
         ended=ended.isoformat(),

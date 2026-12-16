@@ -46,7 +46,7 @@ import xml.etree.ElementTree
 
 import beartype
 
-from ._checksum_coverage import COVERAGE_DIRECTORY, CoverageRecord, write_coverage
+from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, ChecksumCoverageRecord, write_coverage
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, S5CMD
 from ._not_in_bucket import (
     GRACE_DAYS,
@@ -827,7 +827,7 @@ def verify_dandi_blob_checksums(
         The record of those blobs (see ``NotInBucketRecord``). Defaults to ``NOT_IN_BUCKET_RECORD_PATH``.
     coverage_directory : pathlib.Path, optional
         Where the coverage of the head is written when the run ends (see ``_checksum_coverage``). Defaults to
-        ``COVERAGE_DIRECTORY``.
+        ``CHECKSUM_COVERAGE_DIRECTORY``.
     """
     global _stop_requested
     blobs_directory = _MIRROR_ROOT / BLOBS_HEAD_TO_PARTITION[task_id] / "s3dandiarchive" / "blobs"
@@ -899,7 +899,7 @@ def verify_dandi_blob_checksums(
 
     record = _coverage_record(head=head, counts=counts, started=started, rehash_older_than_days=rehash_older_than_days)
     try:
-        path = write_coverage(record, directory=coverage_directory or COVERAGE_DIRECTORY)
+        path = write_coverage(record, directory=coverage_directory or CHECKSUM_COVERAGE_DIRECTORY)
         print(f"\nCoverage of head {head} written to {path}")
     except OSError as error:
         print(f"\n[COVERAGE NOT WRITTEN] head {head}: {error}", flush=True)
@@ -913,7 +913,7 @@ def _coverage_record(
     counts: VerificationCounts,
     started: datetime.datetime,
     rehash_older_than_days: int | float | None,
-) -> CoverageRecord:
+) -> ChecksumCoverageRecord:
     """How much of the head has a current checksum, as the run leaves it."""
     if not counts.listing_done:
         # Stopped while listing, so nothing was read yet and what is left is what the listing found.
@@ -923,7 +923,7 @@ def _coverage_record(
     # The checksums this run computed are the newest, so they are the oldest only when there is no other.
     read_now = time.time() if counts.hashed else None
     oldest = [stamp for stamp in (counts.oldest_current, counts.oldest_overdue_left, read_now) if stamp is not None]
-    record = CoverageRecord(
+    record = ChecksumCoverageRecord(
         head=head,
         started=started.replace(microsecond=0).isoformat(),
         ended=datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0).isoformat(),
