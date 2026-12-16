@@ -449,7 +449,7 @@ def _checksum_coverage(*, total_json: str, report: _Report) -> None:
     mark = _OK
     if stale:
         mark = _WARN
-        heads = ", ".join(stale) if len(stale) < 16 else "all heads"
+        heads = ", ".join(stale) if len(stale) <= 4 else f"{len(stale)} heads"
         parts.append(f"no run in {total.get('stale_days', '?')} d: {heads}")
     details = report.add(mark=mark, text="Checksums: " + " · ".join(parts))
     if stale:

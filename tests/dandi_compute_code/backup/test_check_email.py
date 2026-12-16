@@ -236,6 +236,10 @@ def _checksums_total(**changes) -> str:
             "⚠️ Checksums: 86% current (712 TB/820 TB) · 1.2 TB never read · 30 TB overdue · oldest 2026-08-01"
             " · no run in 7 d: 3, a",
         ),
+        (
+            {"never_read_bytes": 0, "overdue_bytes": 0, "stale_heads": list("abcdef")},
+            "⚠️ Checksums: 86% current (712 TB/820 TB) · oldest 2026-08-01 · no run in 7 d: 6 heads",
+        ),
         ({"mirrored_bytes": 0, "current_bytes": 0}, "⚠️ Checksums: no coverage recorded"),
     ],
 )
