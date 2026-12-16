@@ -9,7 +9,8 @@ import beartype
 import tabulate2
 import yaml
 
-from ._checksums import is_checksum_cache
+from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, summarize_coverage
+from ._checksums import REHASH_DAYS, is_checksum_cache
 from ._dandi import blob_head_placement, count_blob_head_subdirectories
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, PARTITIONS, S5CMD
 from ._utils import _deploy_subprocess, _get_today
@@ -128,6 +129,13 @@ def update_display(use_cache: bool = True) -> None:
     readme_lines += ["", "", ""]
     readme_lines += json_to_markdown_table(json_table=_build_blob_heads_table_json(blob_heads_json=blob_heads_json))
 
+    checksums_json = summarize_coverage(directory=CHECKSUM_COVERAGE_DIRECTORY, now=now_datetime)
+    with (data_directory / "checksums.json").open(mode="w") as file_stream:
+        json.dump(obj=checksums_json, fp=file_stream, indent=2)
+
+    readme_lines += ["", "", ""]
+    readme_lines += json_to_markdown_table(json_table=build_checksums_table_json(checksums_json))
+
     readme = "\n".join(readme_lines)
     with (STATUS_DIRECTORY / "README.md").open(mode="w") as file_stream:
         file_stream.write(readme)
@@ -186,6 +194,89 @@ def _build_blob_heads_table_json(blob_heads_json: dict) -> dict:
             "Placement": placements,
         },
     }
+
+
+@beartype.beartype
+def build_checksums_table_json(checksums_json: dict, /) -> dict:
+    """The Checksum Coverage table: a row per head from its last ``verify-checksums`` run, then the total."""
+    rows = [*checksums_json["heads"], {**checksums_json["total"], "head": "Total", "recorded": True}]
+    stale_days = checksums_json["stale_days"]
+    columns: dict[str, list] = {
+        "Head": [],
+        "Current (size)": [],
+        "Current (blobs)": [],
+        "Never read": [],
+        "Overdue": [],
+        "Unverifiable": [],
+        "Mismatched": [],
+        "Oldest checksum": [],
+        "Last run": [],
+    }
+    for row in rows:
+        is_total = row["head"] == "Total"
+        columns["Head"].append("**Total**" if is_total else f"`{row['head']}`")
+        if not row["recorded"]:
+            for name in list(columns)[1:-1]:
+                columns[name].append("—")
+            columns["Last run"].append("⚠️ none recorded")
+            continue
+        columns["Current (size)"].append(
+            _format_coverage(current=row["current_bytes"], total=row["mirrored_bytes"], formatter=_human_readable_size)
+        )
+        columns["Current (blobs)"].append(
+            _format_coverage(current=row["current_blobs"], total=row["mirrored_blobs"], formatter=_format_count)
+        )
+        columns["Never read"].append(
+            _format_blobs_and_size(blobs=row["never_read_blobs"], size=row["never_read_bytes"])
+        )
+        columns["Overdue"].append(_format_blobs_and_size(blobs=row["overdue_blobs"], size=row["overdue_bytes"]))
+        columns["Unverifiable"].append(_format_count(row["unverifiable_blobs"]))
+        columns["Mismatched"].append(_format_count(row["mismatched_blobs"]))
+        columns["Oldest checksum"].append((row.get("oldest_checksum") or "—")[:10])
+        if is_total:
+            stale = row["stale_heads"]
+            last_run = f"latest {(row['last_run'] or 'never')[:10]}"
+            if stale:
+                last_run += f"; ⚠️ {len(stale)} stale"
+        else:
+            last_run = row["ended"][:16].replace("T", " ")
+            if not row.get("finished", True):
+                last_run += " (stopped)"
+            if not row.get("listed", True):
+                last_run += " (not all listed)"
+            if row["stale"]:
+                last_run = f"⚠️ {last_run}"
+        columns["Last run"].append(last_run)
+
+    table_json = {
+        "subtitle": "Checksum Coverage",
+        "headers": [
+            "How much of each head's mirrored blobs matched the bucket by a checksum computed in the last "
+            f"{REHASH_DAYS:g} days, as "
+            "its last `verify-checksums` run left it. Never read and overdue blobs are what that run did not get to. "
+            f"⚠️ marks a head with no run recorded in {stale_days} days."
+        ],
+        "data": columns,
+    }
+    return table_json
+
+
+@beartype.beartype
+def _format_count(count: int, /) -> str:
+    return f"{count:,}"
+
+
+@beartype.beartype
+def _format_coverage(*, current: int, total: int, formatter) -> str:
+    if total == 0:
+        return "—"
+    percent = math.floor(current / total * 1000) / 10
+    return f"{formatter(current)} / {formatter(total)} ({percent:g}%)"
+
+
+@beartype.beartype
+def _format_blobs_and_size(*, blobs: int, size: int) -> str:
+    return "0" if blobs == 0 else f"{blobs:,} ({_human_readable_size(size)})"
 
 
 def _build_blob_partition_json() -> dict:

@@ -24,6 +24,9 @@ A copy that does not match is deleted, with its cached checksum, since the blob 
 blob whatever its conditions, so that the next blob backup copies it afresh.
 
 Every mismatch, and what became of it, is also recorded for good in a ledger (see ``Ledger``).
+
+When it ends, stopped or not, each run writes how much of its head has a current checksum (see
+``_checksum_coverage``).
 """
 
 import dataclasses
@@ -43,6 +46,7 @@ import xml.etree.ElementTree
 
 import beartype
 
+from ._checksum_coverage import CHECKSUM_COVERAGE_DIRECTORY, ChecksumCoverageRecord, write_coverage
 from ._globals import BLOBS_HEAD_TO_PARTITION, MIRROR_ROOT, S5CMD
 from ._not_in_bucket import (
     GRACE_DAYS,
@@ -113,8 +117,16 @@ class VerificationCounts:
     unlisted_prefixes: list[str] = dataclasses.field(default_factory=list)
     #: Caches written before the date was stored, now stamped with the date of this run without reading the blob.
     stamped: int = 0
-    #: The size of the mirrored blobs that are in the bucket, all of which are to be read once every interval.
+    #: The mirrored blobs that are in the bucket, and their size, all of which are to be read once every interval.
+    mirrored: int = 0
     mirrored_bytes: int = 0
+    #: The blobs found to match from a checksum computed within the interval, or read by this run, and their size.
+    current: int = 0
+    current_bytes: int = 0
+    #: When the oldest checksum trusted without reading its blob was computed, as a POSIX timestamp.
+    oldest_current: int | float | None = None
+    #: Whether the run got through listing the head before it was stopped, if it was.
+    listing_done: bool = False
     #: The blobs never read, or changed since they were, found by this run, and their size.
     unread: int = 0
     unread_bytes: int = 0
@@ -125,6 +137,13 @@ class VerificationCounts:
     oldest_overdue: int | float | None = None
     #: How many of the overdue blobs this run read again.
     overdue_read: int = 0
+    #: The blobs never read, and those overdue, that this run did not get to, and their size.
+    unread_left: int = 0
+    unread_left_bytes: int = 0
+    overdue_left: int = 0
+    overdue_left_bytes: int = 0
+    #: When the oldest checksum among the overdue blobs this run did not get to was computed.
+    oldest_overdue_left: int | float | None = None
     #: What reading blobs took: bytes read, and seconds spent reading them.
     bytes_read: int = 0
     seconds_reading: int | float = 0.0
@@ -340,7 +359,7 @@ def _trusted_etag(
     """
     Whether the blob can be checked from its cached checksum, or when that checksum was computed.
 
-    Returns ``(etag, None)`` when the cached ETag can be trusted; ``(None, computed)`` when it was computed
+    Returns ``(etag, computed)`` when the cached ETag can be trusted; ``(None, computed)`` when it was computed
     ``rehash_after_seconds`` or longer before ``now``, so the blob is due to be read again; and ``(None, None)``
     when there is no cache for the blob as it is now: it was never read, or has changed since.
 
@@ -358,7 +377,7 @@ def _trusted_etag(
             counts.stamped += 1
         except OSError as error:
             print(f"[NOT STAMPED] {blob_path}: could not date its cached checksum ({error})", flush=True)
-    return cached.etag, None
+    return cached.etag, computed
 
 
 @beartype.beartype
@@ -518,6 +537,8 @@ def verify_object(
             return
         if etag == s3_object.etag:
             counts.verified += 1
+            counts.current += 1
+            counts.current_bytes += stat.st_size
             if ledger.is_unresolved(s3_object.key):
                 ledger.record("resolved", s3_object.key, blob_path, observed=etag, expected=s3_object.etag)
             return
@@ -654,6 +675,7 @@ def _check_from_caches(
                 except FileNotFoundError:
                     counts.not_mirrored += 1
                     continue
+                counts.mirrored += 1
                 counts.mirrored_bytes += stat.st_size
 
                 if _is_recent(stat) or _is_unverifiable(s3_object) or stat.st_size != s3_object.size:
@@ -663,6 +685,8 @@ def _check_from_caches(
                     blob_path, stat, now=now, rehash_after_seconds=rehash_after_seconds, counts=counts
                 )
                 if etag is not None:
+                    if counts.oldest_current is None or computed < counts.oldest_current:
+                        counts.oldest_current = computed
                     verify_object(
                         s3_object, blob_path, repair=repair, counts=counts, ledger=ledger, cached_etag=etag, stat=stat
                     )
@@ -696,6 +720,10 @@ def _check_from_caches(
             flush=True,
         )
     to_read.sort()
+    counts.listing_done = True
+    counts.unread_left, counts.unread_left_bytes = counts.unread, counts.unread_bytes
+    counts.overdue_left, counts.overdue_left_bytes = counts.overdue, counts.overdue_bytes
+    counts.oldest_overdue_left = counts.oldest_overdue
     return to_read
 
 
@@ -715,6 +743,14 @@ def _read_in_order(to_read: list[_ToRead], *, repair: bool, counts: Verification
         verify_object(item.s3_object, item.blob_path, repair=repair, counts=counts, ledger=ledger)
         if item.group == 1 and counts.hashed > hashed_before:
             counts.overdue_read += 1
+        if item.group == 0:
+            counts.unread_left -= 1
+            counts.unread_left_bytes -= item.size
+        else:
+            counts.overdue_left -= 1
+            counts.overdue_left_bytes -= item.size
+            following = to_read[done] if done < len(to_read) else None
+            counts.oldest_overdue_left = following.computed if following is not None else None
         if time.monotonic() - last_report >= _PROGRESS_SECONDS:
             last_report = time.monotonic()
             print(
@@ -759,6 +795,7 @@ def verify_dandi_blob_checksums(
     ledger_path: pathlib.Path | None = None,
     not_in_bucket_grace_days: int | float = GRACE_DAYS,
     not_in_bucket_record_path: pathlib.Path | None = None,
+    coverage_directory: pathlib.Path | None = None,
 ) -> VerificationCounts:
     """
     Verify the mirrored blobs of one top-level hash head against their ETags in the bucket.
@@ -788,6 +825,9 @@ def verify_dandi_blob_checksums(
         missing, before it is deleted from the mirror (see ``_not_in_bucket``).
     not_in_bucket_record_path : pathlib.Path, optional
         The record of those blobs (see ``NotInBucketRecord``). Defaults to ``NOT_IN_BUCKET_RECORD_PATH``.
+    coverage_directory : pathlib.Path, optional
+        Where the coverage of the head is written when the run ends (see ``_checksum_coverage``). Defaults to
+        ``CHECKSUM_COVERAGE_DIRECTORY``.
     """
     global _stop_requested
     blobs_directory = _MIRROR_ROOT / BLOBS_HEAD_TO_PARTITION[task_id] / "s3dandiarchive" / "blobs"
@@ -804,6 +844,7 @@ def verify_dandi_blob_checksums(
         flush=True,
     )
     counts = VerificationCounts()
+    started = datetime.datetime.now(tz=datetime.timezone.utc)
     start = time.monotonic()
     _stop_requested = None
     try:
@@ -855,4 +896,51 @@ def verify_dandi_blob_checksums(
         print(f"\n{len(counts.mismatched)} blobs do not match the bucket:")
         for mismatch in counts.mismatched:
             print(f"  {mismatch}")
+
+    record = _coverage_record(head=head, counts=counts, started=started, rehash_older_than_days=rehash_older_than_days)
+    try:
+        path = write_coverage(record, directory=coverage_directory or CHECKSUM_COVERAGE_DIRECTORY)
+        print(f"\nCoverage of head {head} written to {path}")
+    except OSError as error:
+        print(f"\n[COVERAGE NOT WRITTEN] head {head}: {error}", flush=True)
     return counts
+
+
+@beartype.beartype
+def _coverage_record(
+    *,
+    head: str,
+    counts: VerificationCounts,
+    started: datetime.datetime,
+    rehash_older_than_days: int | float | None,
+) -> ChecksumCoverageRecord:
+    """How much of the head has a current checksum, as the run leaves it."""
+    if not counts.listing_done:
+        # Stopped while listing, so nothing was read yet and what is left is what the listing found.
+        counts.unread_left, counts.unread_left_bytes = counts.unread, counts.unread_bytes
+        counts.overdue_left, counts.overdue_left_bytes = counts.overdue, counts.overdue_bytes
+        counts.oldest_overdue_left = counts.oldest_overdue
+    # The checksums this run computed are the newest, so they are the oldest only when there is no other.
+    read_now = time.time() if counts.hashed else None
+    oldest = [stamp for stamp in (counts.oldest_current, counts.oldest_overdue_left, read_now) if stamp is not None]
+    record = ChecksumCoverageRecord(
+        head=head,
+        started=started.replace(microsecond=0).isoformat(),
+        ended=datetime.datetime.now(tz=datetime.timezone.utc).replace(microsecond=0).isoformat(),
+        finished=counts.stopped_by is None,
+        stopped_by=counts.stopped_by,
+        listed=counts.listing_done and not counts.unlisted_prefixes,
+        rehash_days=None if rehash_older_than_days is None else float(rehash_older_than_days),
+        mirrored_blobs=counts.mirrored,
+        mirrored_bytes=counts.mirrored_bytes,
+        current_blobs=counts.current,
+        current_bytes=counts.current_bytes,
+        never_read_blobs=counts.unread_left,
+        never_read_bytes=counts.unread_left_bytes,
+        overdue_blobs=counts.overdue_left,
+        overdue_bytes=counts.overdue_left_bytes,
+        unverifiable_blobs=counts.unverifiable,
+        mismatched_blobs=len(counts.mismatched),
+        oldest_checksum=_format_stamp(min(oldest)) if oldest else None,
+    )
+    return record
