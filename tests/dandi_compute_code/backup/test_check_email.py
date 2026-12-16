@@ -199,3 +199,59 @@ def test_cli_check_email_writes_the_github_output(tmp_path: pathlib.Path) -> Non
     written = output_path.read_text()
     assert written.startswith("subject=Backup check: 1 failed (Nonblobs), 2 warnings\nbody<<BODY_")
     assert (_SAMPLES / "2026-12-05.txt").read_text() in written
+
+
+_DASHBOARD_ROWS = [
+    ["updated", "2026-12-05T06:07:04-05:00", "0", "3"],
+    ["partition", "001", "801.07 TB / 967.57 TB (82.79%)", "82.79", "0", "93"],
+]
+
+
+def _checksums_total(**changes) -> str:
+    total = {
+        "mirrored_bytes": 820 * 10**12,
+        "current_bytes": 712 * 10**12,
+        "never_read_bytes": 12 * 10**11,
+        "overdue_bytes": 30 * 10**12,
+        "oldest_checksum": "2026-08-01T03:00:00+00:00",
+        "last_run": "2026-12-04T22:00:00+00:00",
+        "stale_heads": [],
+        "stale_days": 7,
+    }
+    total.update(changes)
+    return json.dumps(total, separators=(",", ":"))
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("changes", "expected_line"),
+    [
+        ({}, "✅ Checksums: 86% current (712 TB/820 TB) · 1.2 TB never read · 30 TB overdue · oldest 2026-08-01"),
+        (
+            {"never_read_bytes": 0, "overdue_bytes": 0, "current_bytes": 820 * 10**12},
+            "✅ Checksums: 100% current (820 TB/820 TB) · oldest 2026-08-01",
+        ),
+        (
+            {"stale_heads": ["3", "a"]},
+            "⚠️ Checksums: 86% current (712 TB/820 TB) · 1.2 TB never read · 30 TB overdue · oldest 2026-08-01"
+            " · no run in 7 d: 3, a",
+        ),
+        ({"mirrored_bytes": 0, "current_bytes": 0}, "⚠️ Checksums: no coverage recorded"),
+    ],
+)
+def test_compose_check_email_checksum_coverage(changes: dict, expected_line: str) -> None:
+    needs = _sample()
+    _set_data(needs=needs, job="CheckDashboard", rows=[*_DASHBOARD_ROWS, ["checksums", _checksums_total(**changes)]])
+
+    email = compose_check_email(needs)
+
+    checksum_lines = [line for line in email.body.splitlines() if " Checksums: " in f" {line}"]
+    assert checksum_lines[0] == expected_line
+    assert len(checksum_lines[0]) <= 120
+
+
+@pytest.mark.ai_generated
+def test_compose_check_email_without_checksum_coverage_has_no_line() -> None:
+    email = compose_check_email(_sample())
+
+    assert " Checksums: " not in email.body

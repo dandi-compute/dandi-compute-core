@@ -14,6 +14,7 @@ fails a check and what only warns is decided by the workflow. The marks here fol
 
 import collections
 import dataclasses
+import json
 import re
 
 import beartype
@@ -382,8 +383,11 @@ def _dashboard(*, job: dict, report: _Report) -> None:
         return
     mark = _OK
     parts = []
+    checksums = None
     for row in data:
-        if row[0] == "unreadable":
+        if row[0] == "checksums":
+            checksums = row[1] if len(row) > 1 else ""
+        elif row[0] == "unreadable":
             report.add(mark=_FAIL, text="Dashboard: could not be read")
             return
         if row[0] == "updated":
@@ -405,6 +409,54 @@ def _dashboard(*, job: dict, report: _Report) -> None:
                     text += f" FULL (>{row[5]}%)"
                 parts.append(text)
     report.add(mark=mark, text="Dashboard: " + " · ".join(parts))
+    if checksums is not None:
+        _checksum_coverage(total_json=checksums, report=report)
+
+
+@beartype.beartype
+def _size(number_of_bytes: int, /) -> str:
+    """A size in at most three significant digits, e.g. 712 TB or 1.2 TB."""
+    value = float(number_of_bytes)
+    for unit in ("B", "kB", "MB", "GB", "TB"):
+        if value < 999.5:
+            return f"{value:.3g} {unit}"
+        value /= 1000
+    return f"{value:.3g} PB"
+
+
+@beartype.beartype
+def _checksum_coverage(*, total_json: str, report: _Report) -> None:
+    """One line from the total of the dashboard's data/checksums.json, warning only of heads not run lately."""
+    try:
+        total = json.loads(total_json)
+        mirrored, current = int(total["mirrored_bytes"]), int(total["current_bytes"])
+    except (ValueError, KeyError, TypeError):
+        report.add(mark=_WARN, text="Checksums: coverage unreadable")
+        return
+    stale = total.get("stale_heads") or []
+    if mirrored == 0:
+        report.add(mark=_WARN, text="Checksums: no coverage recorded")
+        return
+    # Rounded down, so that 100% means every blob is current.
+    percent = int(current * 100 // mirrored)
+    parts = [f"{percent}% current ({_size(current)}/{_size(mirrored)})"]
+    if int(total.get("never_read_bytes") or 0):
+        parts.append(f"{_size(int(total['never_read_bytes']))} never read")
+    if int(total.get("overdue_bytes") or 0):
+        parts.append(f"{_size(int(total['overdue_bytes']))} overdue")
+    if total.get("oldest_checksum"):
+        parts.append(f"oldest {total['oldest_checksum'][:10]}")
+    mark = _OK
+    if stale:
+        mark = _WARN
+        heads = ", ".join(stale) if len(stale) < 16 else "all heads"
+        parts.append(f"no run in {total.get('stale_days', '?')} d: {heads}")
+    details = report.add(mark=mark, text="Checksums: " + " · ".join(parts))
+    if stale:
+        details.append(
+            f"Checksums: head{'s' if len(stale) > 1 else ''} {', '.join(stale)} recorded no run lately. Check the "
+            "dc-Verify-Checksums tasks of those heads and their logs, verify_checksums_batch_*.out."
+        )
 
 
 @beartype.beartype
