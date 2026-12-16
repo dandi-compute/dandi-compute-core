@@ -114,7 +114,7 @@ longer in the bucket before deleting it, which `dandicompute backup pending-dele
 `dandicompute backup dashboard` writes a README to `/orcd/data/dandi/001/backup/status/`, which the runner publishes
 every hour to [the `backup-status` branch of the global logs](https://github.com/dandi-compute/dandi-compute-global-logs/tree/backup-status)
 (it was [dandi/backup-status](https://github.com/dandi/backup-status) until December 2026), and, beside it, `data/disk.json`, `data/content.json`, `data/blob_heads.json` and `data/checksums.json` (see
-[Coverage](#coverage)). `data/blob_heads.json` is what each blob
+[Checksum Coverage](#checksum-coverage)). `data/blob_heads.json` is what each blob
 head should take, from the bucket, and where it is, from directory listings only, so that nothing has to walk
 the mirror's files to know it:
 
@@ -237,7 +237,7 @@ clock. Whether the job keeps up shows in its summaries: while the number still o
 task stays near 0, it does; while it grows, the job reads each blob less often than every 90 days, and
 needs more tasks at once, longer ones, or a longer interval.
 
-### Coverage
+### Checksum Coverage
 
 When it ends, also when SLURM stops it, each task writes how much of its head has a current checksum to
 `/orcd/data/dandi/001/backup/checksum_coverage/{head}.json`. A blob is current when it matched the bucket by
