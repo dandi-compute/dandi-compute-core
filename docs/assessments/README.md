@@ -8,6 +8,7 @@ The records, newest last:
 | --- | --- | --- | --- |
 | [2026-11-30](2026-11-30.md) | v1.5.2 | 28 | [aind-ephys-pipeline#156](https://github.com/AllenNeuralDynamics/aind-ephys-pipeline/issues/156#issuecomment-7285505033) |
 | [2026-12-07](2026-12-07.md) | 2026-12-01_2026-12-06 | 71 | not posted |
+| [2026-12-14](2026-12-14.md) | 2026-12-07_2026-12-12 | 14 | not posted |
 
 ## Names
 
