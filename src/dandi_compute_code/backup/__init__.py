@@ -1,5 +1,11 @@
 from ._blob_copies import BlobCopiesReport, backfill_blob_copies, copy_and_record, report_blob_copies
 from ._check_email import CheckEmail, compose_check_email
+from ._checksum_coverage import (
+    CHECKSUM_COVERAGE_DIRECTORY,
+    ChecksumCoverageRecord,
+    summarize_checksum_coverage,
+    write_checksum_coverage,
+)
 from ._checksums import REHASH_DAYS, is_checksum_cache, verify_dandi_blob_checksums
 from ._dandi import (
     backup_dandi_blobs,
@@ -9,7 +15,7 @@ from ._dandi import (
     is_embargoed,
     verify_dandi_blobs,
 )
-from ._display import update_display
+from ._display import build_checksums_table_json, update_display
 from ._evicted import EVICTED_PATH, EVICTION_PLAN_PATH
 from ._eviction import (
     MINIMUM_USED_PATHS,
@@ -32,8 +38,10 @@ from ._update_manifest import update_manifest
 
 __all__ = [
     "BlobCopiesReport",
+    "CHECKSUM_COVERAGE_DIRECTORY",
     "Candidate",
     "CheckEmail",
+    "ChecksumCoverageRecord",
     "EVICTED_PATH",
     "EVICTION_PLAN_PATH",
     "Eviction",
@@ -46,6 +54,7 @@ __all__ = [
     "backup_dandi_nonblobs",
     "backup_dandi_zarr",
     "backup_priority_blobs",
+    "build_checksums_table_json",
     "cleanup_misplaced_dandi_blobs",
     "compose_check_email",
     "copy_and_record",
@@ -59,10 +68,12 @@ __all__ = [
     "load_usage_paths",
     "plan_eviction",
     "rank_partition",
+    "summarize_checksum_coverage",
     "report_blob_copies",
     "report_pending_deletions",
     "update_display",
     "update_manifest",
     "verify_dandi_blob_checksums",
     "verify_dandi_blobs",
+    "write_checksum_coverage",
 ]

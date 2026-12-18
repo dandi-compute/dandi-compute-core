@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import json
 import os
 import pathlib
 import signal
@@ -60,6 +61,7 @@ def mirror(tmp_path, monkeypatch):
     """A mirror of head 0 with one blob of each kind, and the bucket listing it is checked against."""
     monkeypatch.setattr(_checksums, "_MIRROR_ROOT", tmp_path)
     monkeypatch.setattr(_checksums, "LEDGER_PATH", tmp_path / "checksum_mismatches.tsv")
+    monkeypatch.setattr(_checksums, "CHECKSUM_COVERAGE_DIRECTORY", tmp_path / "checksum_coverage")
     monkeypatch.setattr(_checksums, "NOT_IN_BUCKET_RECORD_PATH", tmp_path / "not_in_bucket.tsv")
     monkeypatch.setattr(_checksums, "RECENT_SECONDS", 0)
     blobs_directory = tmp_path / "001" / "s3dandiarchive" / "blobs"
@@ -257,6 +259,7 @@ def test_changed_blob_is_read_again_at_once(mirror):
 def test_blobs_are_read_never_read_first_then_oldest_checksum_first(tmp_path, monkeypatch):
     monkeypatch.setattr(_checksums, "_MIRROR_ROOT", tmp_path)
     monkeypatch.setattr(_checksums, "LEDGER_PATH", tmp_path / "checksum_mismatches.tsv")
+    monkeypatch.setattr(_checksums, "CHECKSUM_COVERAGE_DIRECTORY", tmp_path / "checksum_coverage")
     monkeypatch.setattr(_checksums, "NOT_IN_BUCKET_RECORD_PATH", tmp_path / "not_in_bucket.tsv")
     monkeypatch.setattr(_checksums, "RECENT_SECONDS", 0)
     blobs_directory = tmp_path / "001" / "s3dandiarchive" / "blobs"
@@ -722,3 +725,70 @@ def test_deploy_subprocess_without_capture_writes_output_as_it_goes(capfd):
     assert _deploy_subprocess(command="echo cp s3://dandiarchive/blobs/abc", capture_output=False) is None
     assert capfd.readouterr().out == "cp s3://dandiarchive/blobs/abc\n"
     assert _deploy_subprocess(command="exit 1", capture_output=False, ignore_errors=True) is None
+
+
+def _coverage(head: str = "0") -> dict:
+    return json.loads((_checksums.CHECKSUM_COVERAGE_DIRECTORY / f"{head}.json").read_text())
+
+
+@pytest.mark.ai_generated
+def test_each_run_writes_the_coverage_of_its_head(mirror):
+    _checksums.verify_dandi_blob_checksums(task_id=0)
+
+    coverage = _coverage()
+    assert (coverage["head"], coverage["finished"], coverage["stopped_by"], coverage["listed"]) == (
+        "0",
+        True,
+        None,
+        True,
+    )
+    # good, corrupt and short are in the bucket and mirrored. Only good matches; the other two were deleted.
+    assert (coverage["mirrored_blobs"], coverage["mirrored_bytes"]) == (3, 17 + 17 + 9)
+    assert (coverage["current_blobs"], coverage["current_bytes"]) == (1, 17)
+    assert (coverage["never_read_blobs"], coverage["overdue_blobs"], coverage["mismatched_blobs"]) == (0, 0, 2)
+    # good was read by this run, so its checksum, the only one, was computed now.
+    oldest = datetime.datetime.fromisoformat(coverage["oldest_checksum"])
+    assert abs(oldest.timestamp() - time.time()) < 60
+    assert coverage["rehash_days"] == 90.0
+    assert not list(_checksums.CHECKSUM_COVERAGE_DIRECTORY.glob(".*"))
+
+    _checksums.verify_dandi_blob_checksums(task_id=0)
+
+    coverage = _coverage()
+    assert (coverage["mirrored_blobs"], coverage["current_blobs"], coverage["current_bytes"]) == (1, 1, 17)
+    oldest = datetime.datetime.fromisoformat(coverage["oldest_checksum"])
+    assert abs(oldest.timestamp() - time.time()) < 60
+
+
+@pytest.mark.ai_generated
+def test_a_stopped_run_writes_what_it_left_overdue(mirror, monkeypatch):
+    blobs_directory, _ = mirror
+    _checksums.verify_dandi_blob_checksums(task_id=0)
+    _date_cache(blobs_directory / "012/345/01234567-good", days_ago=91)
+
+    def terminated_while_reading(file_path, multipart=True):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return _checksums._raise_if_stopping()
+
+    monkeypatch.setattr(_checksums, "compute_etag", terminated_while_reading)
+    _checksums.verify_dandi_blob_checksums(task_id=0)
+
+    coverage = _coverage()
+    assert (coverage["finished"], coverage["stopped_by"]) == (False, "SIGTERM")
+    assert (coverage["current_blobs"], coverage["overdue_blobs"], coverage["overdue_bytes"]) == (0, 1, 17)
+    oldest = datetime.datetime.fromisoformat(coverage["oldest_checksum"])
+    assert abs(oldest.timestamp() - (time.time() - 91 * DAY)) < 60
+
+
+@pytest.mark.ai_generated
+def test_a_run_that_reads_an_overdue_blob_leaves_it_current(mirror):
+    blobs_directory, _ = mirror
+    _checksums.verify_dandi_blob_checksums(task_id=0)
+    _date_cache(blobs_directory / "012/345/01234567-good", days_ago=91)
+
+    _checksums.verify_dandi_blob_checksums(task_id=0)
+
+    coverage = _coverage()
+    assert (coverage["current_blobs"], coverage["overdue_blobs"], coverage["overdue_bytes"]) == (1, 0, 0)
+    oldest = datetime.datetime.fromisoformat(coverage["oldest_checksum"])
+    assert abs(oldest.timestamp() - time.time()) < 60

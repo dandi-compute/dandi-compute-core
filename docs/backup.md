@@ -113,7 +113,8 @@ longer in the bucket before deleting it, which `dandicompute backup pending-dele
 
 `dandicompute backup dashboard` writes a README to `/orcd/data/dandi/001/backup/status/`, which the runner publishes
 every hour to [the `backup-status` branch of the global logs](https://github.com/dandi-compute/dandi-compute-global-logs/tree/backup-status)
-(it was [dandi/backup-status](https://github.com/dandi/backup-status) until December 2026), and, beside it, `data/disk.json`, `data/content.json` and `data/blob_heads.json`. The last is what each blob
+(it was [dandi/backup-status](https://github.com/dandi/backup-status) until December 2026), and, beside it, `data/disk.json`, `data/content.json`, `data/blob_heads.json` and `data/checksums.json` (see
+[Checksum Coverage](#checksum-coverage)). `data/blob_heads.json` is what each blob
 head should take, from the bucket, and where it is, from directory listings only, so that nothing has to walk
 the mirror's files to know it:
 
@@ -235,6 +236,20 @@ Reading the whole mirror, about 1.34 PB, once every 90 days is about 15 TB a day
 clock. Whether the job keeps up shows in its summaries: while the number still overdue at the end of each
 task stays near 0, it does; while it grows, the job reads each blob less often than every 90 days, and
 needs more tasks at once, longer ones, or a longer interval.
+
+### Checksum Coverage
+
+When it ends, also when SLURM stops it, each task writes how much of its head has a current checksum to
+`/orcd/data/dandi/001/backup/checksum_coverage/{head}.json`. A blob is current when it matched the bucket by
+a checksum computed in the last 90 days. The record also counts the blobs the task left never read or
+overdue, with their size, the unverifiable blobs, the mismatches, and the date of the oldest checksum. It
+comes from what the task already counts, so nothing else walks the mirror.
+
+The dashboard gathers the sixteen records into `data/checksums.json` and its Checksum Coverage table, a row
+per head and a total. A head whose last run ended more than 7 days ago, or that has no record, is flagged.
+The Check backup email gives the total on one line, for example
+`Checksums: 86% current (712 TB/820 TB) · 1.2 TB never read · 30 TB overdue · oldest 2026-08-01`. That line
+warns only when a head is flagged.
 
 ### Blobs no longer in the bucket
 
