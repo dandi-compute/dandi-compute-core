@@ -12,7 +12,7 @@ flowchart TB
 
     subgraph slurm["SLURM"]
         direction TB
-        subgraph normal["mit_normal"]
+        subgraph normal["mit_normal or mit_preemptable"]
             NF["Nextflow process jobs<br/>up to 16 CPU / 256 GB"]
         end
         subgraph gpu["mit_normal_gpu"]
@@ -101,19 +101,21 @@ Each capsule has its own Nextflow work directory, `work/job-{id}/`. From v1.5.0 
 
 | Nextflow process | CPUs | Memory on attempt 1 | Partition |
 |---|---|---|---|
-| `save_provenance` | 1 | 2 GB | `mit_normal` |
-| `job_dispatch` | 4 | 16 GB | `mit_normal` |
-| `preprocessing` | 16 | 16 GB | `mit_normal` |
+| `save_provenance` | 1 | 2 GB | `mit_normal` or `mit_preemptable` |
+| `job_dispatch` | 4 | 16 GB | `mit_normal` or `mit_preemptable` |
+| `preprocessing` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
 | `spikesort_kilosort4`, `spikesort_kilosort25`, `spikesort_dartsort` | 16 + 1 GPU | 16 GB | `mit_normal_gpu` |
-| `spikesort_spykingcircus2`, `spikesort_lupin` | 16 | 16 GB | `mit_normal` |
-| `postprocessing` | 16 | 16 GB | `mit_normal` |
-| `quality_control` | 16 | 16 GB | `mit_normal` |
-| `nwb_ecephys` | 4 | 16 GB | `mit_normal` |
-| `curation`, `visualization`, `results_collector`, `quality_control_collector`, `nwb_subject`, `nwb_units` | 4 | 16 GB | `mit_normal` |
+| `spikesort_spykingcircus2`, `spikesort_lupin` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
+| `postprocessing` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
+| `quality_control` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
+| `nwb_ecephys` | 4 | 16 GB | `mit_normal` or `mit_preemptable` |
+| `curation`, `visualization`, `results_collector`, `quality_control_collector`, `nwb_subject`, `nwb_units` | 4 | 16 GB | `mit_normal` or `mit_preemptable` |
 
-These figures come from `configs/name-mit+engaging_revision-12.config`, which the `default` config key points to. Every step asks for 16 GB on its first attempt and doubles it on each retry, so 16, 32, 64, 128 and then 256 GB. `save_provenance` starts at 2 GB instead, since it never uses more than a few MB. `resourceLimits` caps every request at 16 CPUs, 256 GB and 12 hours. A retry stops once an attempt has run at the 256 GB cap. `maxRetries` allows five retries. Four are what reaching the cap takes, and the fifth leaves room for a step lost at launch (see below). Any other failure still stops the capsule.
+These figures come from `configs/name-mit+engaging_revision-13.config`, which the `default` config key points to. Every step asks for 16 GB on its first attempt and doubles it on each retry, so 16, 32, 64, 128 and then 256 GB. `save_provenance` starts at 2 GB instead, since it never uses more than a few MB. `resourceLimits` caps every request at 16 CPUs, 256 GB and 12 hours. A retry stops once an attempt has run at the 256 GB cap. `maxRetries` allows eight retries. Four are what reaching the cap takes, and the rest leave room for a step lost at launch or preempted (see below). Any other failure still stops the capsule.
 
 A step is lost at launch when its SLURM job dies before it writes an exit status. Nextflow then reports that the step "terminated for an unknown reason", with the exit status `Integer.MAX_VALUE`. Revision 12 retries such a step, even at the cap, since the failure has nothing to do with memory. The retry still doubles the step's memory, because every request scales with the attempt number. Revision 12 also gives Nextflow 10 minutes to find a finished job's exit file, instead of the default 270 seconds. Revision 11 stopped the capsule on the first step lost at launch. Under Nextflow 25.10.4, with stand-in `sbatch` and `squeue` commands whose job ran and then vanished, revision 12 retried and finished, a step that kept vanishing stopped after six attempts, and an exit status of 2 still stopped the capsule at once.
+
+Revision 13 sends every CPU step to `mit_normal,mit_preemptable`. SLURM starts the job on whichever partition has room first. Before it, CPU steps went to `mit_normal` alone, where DANDI's fairshare sits near the bottom of all users. From 2026-12-14 to 2026-12-17 the five-minute monitor snapshots show no step starting there, while about 1,150 other jobs waited ahead of ours. A step on `mit_preemptable` can be preempted. SLURM then writes `DUE TO PREEMPTION` to the job's output, which Nextflow keeps as `.command.log`, and revision 13 retries the step. A step stopped at its 12 hour time limit is not retried. The GPU sorters still go to `mit_normal_gpu`.
 
 Nextflow counts a step as out of memory in two cases.
 

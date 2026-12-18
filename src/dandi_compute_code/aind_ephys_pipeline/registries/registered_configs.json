@@ -64,9 +64,14 @@
     "md5": "9a422cacd25be157b36a45484b33b690",
     "description": "Revised configuration to retry a step whose SLURM job died before it wrote an exit status, which Nextflow reports as 'terminated for an unknown reason'. Such a step is retried even at the 256 GB cap, and maxRetries rises from four to five so that one such failure does not use up the out-of-memory retries. The retry still doubles the step's memory. Nextflow also waits 10 minutes instead of 270 seconds for a finished job's exit file. Otherwise identical to revision 11."
   },
+  "v13": {
+    "path": "name-mit+engaging_revision-13.config",
+    "md5": "8aec4ca1935e44f8818c4736887eb598",
+    "description": "Revised configuration to let the CPU steps start on either mit_normal or mit_preemptable, whichever has room first, since DANDI's fairshare left them waiting on mit_normal alone for days. A step SLURM preempts, whose .command.log says 'DUE TO PREEMPTION', is retried, and maxRetries rises from five to eight to leave room for preemptions. The GPU sorters stay on mit_normal_gpu. Otherwise identical to revision 12."
+  },
   "default": {
-    "path": "name-mit+engaging_revision-12.config",
-    "md5": "9a422cacd25be157b36a45484b33b690",
+    "path": "name-mit+engaging_revision-13.config",
+    "md5": "8aec4ca1935e44f8818c4736887eb598",
     "description": "The current recommended configuration."
   }
 }
