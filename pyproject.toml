@@ -5,11 +5,15 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/dandi_compute_code"]
 
+# generic-stamped-capsule is installed from a commit of its repository until it is released.
+[tool.hatch.metadata]
+allow-direct-references = true
+
 
 
 [project]
 name = "dandi-compute-code"
-version = "0.13.26"
+version = "0.13.27"
 authors = [
   { name="Cody Baker", email="cody.c.baker.phd@gmail.com" },
 ]
@@ -31,6 +35,13 @@ dependencies = [
     "tabulate2",
 ]
 
+
+[project.optional-dependencies]
+# Describes an LFP job as a capsule of generic-stamped-capsule, which forms, runs and records it
+# with DataLad, Apptainer and duct (see docs/job_capsules.md). Nothing else in the package needs it.
+capsule = [
+    "generic-stamped-capsule @ git+https://github.com/CodyCBakerPhD/generic-stamped-capsule@b29e664d11c46f7203ce4f290a1393d98f6bdc2a",
+]
 
 [project.scripts]
 dandicompute = "dandi_compute_code._cli:_dandicompute_group"

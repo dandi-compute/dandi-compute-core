@@ -197,3 +197,38 @@ The submission script refers to the preparation tree by absolute path. That tree
 - New capsules always target the latest version available on the machine. For `aind+ephys` that is the highest `vX.Y.Z` tag in the local pipeline checkout. For `lfp` it is this package's own version, which also picks the container tag.
 - An AIND parameter file declares the pipeline version it was written for. Preparation refuses a requested version in a different major series, or one older than the file's.
 - An asset whose content ID is missing from the `content-id-to-usage-dandiset-path` cache is skipped with a warning. When a content ID is used at several paths, the first one listed is used.
+
+## An LFP capsule from generic-stamped-capsule
+
+This is a demonstration, not the way capsules are formed today. [generic-stamped-capsule](https://github.com/CodyCBakerPhD/generic-stamped-capsule) forms, runs and records one STAMPED capsule from a TOML specification. `write_lfp_capsule_specification` writes that specification for one LFP job, with the asset's one-record manifest and the registered parameters file beside it. It needs the `capsule` extra (`pip install "dandi-compute-code[capsule]"`, Python 3.11 or later).
+
+```bash
+generic-stamped-capsule execute {directory}/capsule.toml --capsule {capsule}
+```
+
+The framework then takes over what the LFP submission template does for one run.
+
+- It pulls the image and records its SHA-256 in the capsule, so every capsule of a version is known to have run the same image.
+- It mints the asset as `sourcedata/{dandiset_id}/{path}`, a git-annex key whose content stays on S3. The run reads it from there, so it needs no mirror of the archive and no bind paths into it.
+- It writes the same `code/submitted_date-*` claim marker, runs the pipeline under duct with `datalad containers-run`, and commits the outputs and logs with a record of the run that `datalad rerun` can repeat.
+- It writes `dataset_description.json` with the same `DandiCompute` block, so the queue reads such a capsule as it reads any other.
+
+What stays this repository's own is everything around one run.
+
+- The registries of parameters and their checksums.
+- The job ID, its hash and its `-2` suffixes.
+- The queue, `jobs create` and the SLURM arrays that claim capsules.
+- The upload to `001697`, including the removal of a failed run's partial output before it.
+
+The asset reaches the image in one of two ways.
+
+- By default it is mounted with datalad-fuse. Every byte the pipeline reads is fetched from S3 as it is read, through one Python process that serves the mount, on every run.
+- With `download=True`, git-annex downloads it whole before the run and checks it against its SHA-256. The run then reads a local file, at the cost of holding the whole asset on disk.
+
+On Dandiset `001849`'s `sourcedata/aind-sample.nwb` (580 MB) both ways took under a minute and wrote identical LFP. A recording of many gigabytes is where the two differ, and where the cluster's mirror is still the faster source.
+
+Three things differ from a capsule formed by `jobs create`.
+
+- The framework records `DatasetType` as `study`, where an LFP capsule from `jobs create` records `derivative`. It also adds its own `GeneratedBy` entries and a `StampedCapsule` block.
+- It keeps outputs in git rather than in git-annex. That suits small files, but not NWB files of many gigabytes.
+- The capsule is a DataLad dataset, so it also holds `.datalad/`, `.gitattributes` and a `sourcedata/` tree that `dandi upload` would have to skip.
