@@ -67,10 +67,11 @@ jobs:
         with:
           python-version: '3.13'
 
+      # The `capsule` extra too, which needs Python 3.11 or later, so its tests run here only.
       - name: Install the package and the LFP runtime environment
         run: |
           python -m pip install --upgrade pip wheel
-          pip install -e . ./src/dandi_compute_code/lfp_pipeline/envs pytest
+          pip install -e ".[capsule]" ./src/dandi_compute_code/lfp_pipeline/envs pytest
 
       - name: Run the whole suite with the LFP stack available
         run: pytest tests/ -v
