@@ -74,9 +74,14 @@
     "md5": "23065eedb8c685d1c728fa176bf5e827",
     "description": "Revised configuration to give every step a private /tmp on the node's local disk, bound over the node's own. Pipeline release 1.5.3 puts each step's HOME in /tmp, and platformdirs in its containers refuses a cache folder below the node's /tmp, which Apptainer's user namespace shows as owned by uid 65534. Every step that imports pynwb, job_dispatch first, stopped there. The folder is removed when the step ends. Otherwise identical to revision 13."
   },
+  "v15": {
+    "path": "name-mit+engaging_revision-15.config",
+    "md5": "3f3a3a41a162eaac2a04d4f03f069bf6",
+    "description": "Revised configuration to give spikesort_lupin 36 hours on mit_preemptable alone, instead of 12 hours on either CPU partition. A 3.3 hour Neuropixels recording was still being sorted when it reached 12 hours, and mit_normal allows no more than that. The memory of a retry now follows from the previous attempt. It doubles only after an out-of-memory failure, and a step that was preempted or lost at launch is retried with the memory it had. The limits on the other steps are the same. Otherwise identical to revision 14."
+  },
   "default": {
-    "path": "name-mit+engaging_revision-14.config",
-    "md5": "23065eedb8c685d1c728fa176bf5e827",
+    "path": "name-mit+engaging_revision-15.config",
+    "md5": "3f3a3a41a162eaac2a04d4f03f069bf6",
     "description": "The current recommended configuration."
   }
 }
