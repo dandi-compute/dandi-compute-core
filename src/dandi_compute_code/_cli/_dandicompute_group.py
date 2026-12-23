@@ -1219,9 +1219,10 @@ def _echo_prune_report(report: CapsulePruneReport, /) -> None:
 @_archive_group.command(name="delete")
 @click.option(
     "--job",
-    "job_id",
-    help="Delete the one capsule with this job ID, with or without the 'job-' prefix "
-    "(e.g. '260916a1b2c3' or 'job-260916a1b2c3'). Mutually exclusive with --version.",
+    "job_ids",
+    help="Delete the capsules with these job IDs, separated by commas, with or without the 'job-' prefix "
+    "(e.g. '260916a1b2c3' or '260916a1b2c3,260917d4e5f6-2'). Every one must be pending unless --force is given. "
+    "Mutually exclusive with --version.",
     required=False,
     type=str,
     default=None,
@@ -1244,6 +1245,14 @@ def _echo_prune_report(report: CapsulePruneReport, /) -> None:
     default=None,
 )
 @click.option(
+    "--force",
+    "allow_any_status",
+    help="Delete the capsules of --job whatever their status, including those holding logs or outputs.",
+    required=False,
+    is_flag=True,
+    default=False,
+)
+@click.option(
     "--preview",
     "dry_run",
     help="List the capsules that would be deleted, with the provenance of each, without deleting them.",
@@ -1259,23 +1268,30 @@ def _echo_prune_report(report: CapsulePruneReport, /) -> None:
     default=False,
 )
 def _archive_delete_command(
-    job_id: str | None,
+    job_ids: str | None,
     version: str | None,
     pipeline: str | None,
+    allow_any_status: bool = False,
     dry_run: bool = False,
     silent: bool = False,
 ) -> None:
     """
     Delete capsules from the failed runs archive (001873).
 
-    Select one capsule with --job, or every capsule of one pipeline version with --version and
+    Select capsules by ID with --job, or every capsule of one pipeline version with --version and
     --pipeline together. --preview lists the selection with each capsule's provenance instead.
+
+    If any --job capsule is not pending, nothing is deleted unless --force is given.
     """
-    selects_one_job = job_id is not None and version is None and pipeline is None
-    selects_a_pipeline_version = job_id is None and version is not None and pipeline is not None
-    if not (selects_one_job or selects_a_pipeline_version):
-        message = "Provide either --job JOB_ID, or both --version VERSION and --pipeline NAME."
+    selects_jobs = job_ids is not None and version is None and pipeline is None
+    selects_a_pipeline_version = job_ids is None and version is not None and pipeline is not None
+    if not (selects_jobs or selects_a_pipeline_version):
+        message = "Provide either --job JOB_IDS, or both --version VERSION and --pipeline NAME."
         raise click.UsageError(message)
+    if selects_a_pipeline_version and allow_any_status:
+        message = "--force only applies to --job. --version already selects every status."
+        raise click.UsageError(message)
+    requested_job_ids = None if job_ids is None else [entry for entry in job_ids.split(",") if entry.strip()]
 
     _configure_logging(silent=silent)
     if not dry_run:
@@ -1284,9 +1300,10 @@ def _archive_delete_command(
     state = PipelineQueue.from_dandi(dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID)
     try:
         deleted = state.delete_capsules(
-            job_id=job_id,
+            job_ids=requested_job_ids,
             version=version,
             pipeline=pipeline,
+            allow_any_status=allow_any_status,
             dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
             dry_run=dry_run,
         )
@@ -1295,7 +1312,22 @@ def _archive_delete_command(
 
     if silent:
         return
-    description = _normalize_job_id(job_id) if job_id is not None else f"{pipeline} {version}"
+    if requested_job_ids is None:
+        description = f"{pipeline} {version}"
+    elif len(requested_job_ids) == 1:
+        description = _normalize_job_id(requested_job_ids[0])
+    else:
+        description = "requested"
+        found_job_ids = {entry.job.job_id for entry in deleted.values()}
+        missing_job_ids = [
+            job_id for job_id in dict.fromkeys(map(_normalize_job_id, requested_job_ids)) if job_id not in found_job_ids
+        ]
+        if deleted and missing_job_ids:
+            _styled_echo(
+                text=f"\nSkipped {len(missing_job_ids)} job ID(s) not in Dandiset "
+                f"{_FAILED_RUNS_ARCHIVE_DANDISET_ID}: {', '.join(missing_job_ids)}",
+                color="yellow",
+            )
     if not deleted:
         _styled_echo(
             text=f"\nNo {description} job capsules in Dandiset {_FAILED_RUNS_ARCHIVE_DANDISET_ID}.", color="yellow"
