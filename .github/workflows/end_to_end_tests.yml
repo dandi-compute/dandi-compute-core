@@ -2,8 +2,9 @@ name: End-to-end pipeline tests
 
 # Runs the AIND ephys pipeline end to end on the example asset, once per parameter archetype in
 # `.github/end_to_end/archetypes.json`, each on its own runner. Every archetype is a registered
-# parameters file with its overrides layered on, run the way a capsule runs it. A run takes a
-# runner for most of an hour, so this is manual and weekly rather than on every pull request.
+# parameters file with its overrides layered on, run the way a capsule runs it: under Apptainer, with
+# the registered default config. Only SLURM is left out. A run takes a runner for most of an hour, so
+# this is manual and weekly, and runs on pull requests only when they change what new capsules run with.
 on:
   workflow_dispatch:
     inputs:
@@ -18,6 +19,9 @@ on:
       - '.github/end_to_end/**'
       - '!.github/end_to_end/lfp/**'
       - '.github/workflows/end_to_end_tests.yml'
+      - 'src/dandi_compute_code/aind_ephys_pipeline/configs/**'
+      - 'src/dandi_compute_code/aind_ephys_pipeline/params/**'
+      - 'src/dandi_compute_code/aind_ephys_pipeline/registries/**'
 
 permissions:
   contents: read
@@ -33,6 +37,9 @@ env:
   NXF_VER: 25.10.4
   # The pipeline and its config are written for the first Nextflow syntax parser.
   NXF_SYNTAX_PARSER: v1
+  # The registered config binds both blob partitions of the cluster's mirror, so the run happens under them.
+  BLOB_DIRECTORY: /orcd/data/dandi/001/blobs
+  E2E_ROOT: /orcd/data/dandi/001/dandi-compute
 
 jobs:
   archetypes:
@@ -78,20 +85,25 @@ jobs:
       - name: Set the run's paths
         run: |
           {
-            echo "BLOB_DIRECTORY=$RUNNER_TEMP/blobs"
-            echo "DATA_PATH=$RUNNER_TEMP/data"
-            echo "RESULTS_PATH=$RUNNER_TEMP/results"
-            echo "WORK_DIRECTORY=$RUNNER_TEMP/work"
+            echo "DATA_PATH=$E2E_ROOT/data"
+            echo "RESULTS_PATH=$E2E_ROOT/results"
+            echo "WORK_DIRECTORY=$E2E_ROOT/work"
+            echo "NXF_APPTAINER_CACHEDIR=$E2E_ROOT/apptainer_cache"
             echo "PARAMS_FILE_PATH=$RUNNER_TEMP/params.json"
             echo "MEASUREMENTS=$RUNNER_TEMP/measurements"
           } >> "$GITHUB_ENV"
+
+      - name: Create the cluster's directories
+        run: |
+          sudo mkdir -p /orcd/data/dandi/001 /orcd/data/dandi/002
+          sudo chown -R "$(id -u):$(id -g)" /orcd
+          mkdir -p "$MEASUREMENTS" "$BLOB_DIRECTORY" "$DATA_PATH" "$RESULTS_PATH" "$WORK_DIRECTORY" "$NXF_APPTAINER_CACHEDIR"
 
       # A run adds under 10 GB (images, asset, work and results), and runners have far more free,
       # so nothing is cleared. This fails early if a runner image ever ships with much less.
       - name: Check free disk space
         run: |
           df -h /
-          mkdir -p "$MEASUREMENTS" "$BLOB_DIRECTORY" "$DATA_PATH" "$RESULTS_PATH" "$WORK_DIRECTORY"
           AVAILABLE=$(df --output=avail -B1 / | tail -1)
           echo "$AVAILABLE" > "$MEASUREMENTS/disk_available_at_start"
           if [ "$AVAILABLE" -lt $(( 20 * 1024 ** 3 )) ]; then
@@ -122,6 +134,12 @@ jobs:
           echo "pipeline_version=$(jq -r .pipeline_version "$PARAMS_FILE_PATH")" >> "$GITHUB_OUTPUT"
           echo "upstream_checks=$(jq -r --arg a "$ARCHETYPE" '.[$a].upstream_checks' .github/end_to_end/archetypes.json)" >> "$GITHUB_OUTPUT"
 
+      - name: Find the config new capsules get
+        run: |
+          CONFIG_FILE_PATH=$(python .github/end_to_end/registered_config.py)
+          echo "Running with $(basename "$CONFIG_FILE_PATH")"
+          echo "REGISTERED_CONFIG_FILE_PATH=$CONFIG_FILE_PATH" >> "$GITHUB_ENV"
+
       - name: Check out the pipeline at its release
         uses: actions/checkout@v7
         with:
@@ -138,18 +156,45 @@ jobs:
           ln -s "$BLOB_DIRECTORY/$CONTENT_ID" "$DATA_PATH/$CONTENT_ID.nwb"
           ls -lL "$DATA_PATH"
 
-      # Lupin runs in the base image. Only the NWB steps need another.
+      # Ubuntu 24.04 confines unprivileged user namespaces, which Apptainer runs in without setuid.
+      - name: Install Apptainer
+        run: |
+          sudo add-apt-repository -y ppa:apptainer/ppa
+          sudo apt-get update
+          sudo apt-get install -y apptainer squashfs-tools
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          apptainer --version
+
+      # Lupin runs in the base image. Only the NWB steps need another. The files are named the way
+      # Nextflow names them, so it finds them in its cache.
       - name: Pull the pipeline images
         env:
           TAG: ${{ steps.params.outputs.pipeline_version }}
         run: |
           START=$(date +%s)
           for IMAGE in aind-ephys-pipeline-base aind-ephys-pipeline-nwb; do
-            docker pull --quiet "ghcr.io/allenneuraldynamics/$IMAGE:$TAG"
+            apptainer pull "$NXF_APPTAINER_CACHEDIR/ghcr.io-allenneuraldynamics-$IMAGE-$TAG.img" \
+              "docker://ghcr.io/allenneuraldynamics/$IMAGE:$TAG"
           done
+          apptainer cache clean --force
           echo $(( $(date +%s) - START )) > "$MEASUREMENTS/pull_seconds"
-          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | tee "$MEASUREMENTS/images"
+          ls -lh "$NXF_APPTAINER_CACHEDIR" | tee "$MEASUREMENTS/images"
           df -h /
+
+      # On the cluster, the node's /tmp is root's, and Apptainer's user namespace shows root as 65534.
+      # Pipeline 1.5.3 failed every capsule over that, which Docker does not reproduce. Should Apptainer
+      # here ever run with setuid instead, the run below would no longer catch such a failure.
+      - name: Check that containers see /tmp as they do on the cluster
+        env:
+          TAG: ${{ steps.params.outputs.pipeline_version }}
+        run: |
+          OWNER=$(apptainer exec --bind /tmp:/tmp \
+            "$NXF_APPTAINER_CACHEDIR/ghcr.io-allenneuraldynamics-aind-ephys-pipeline-base-$TAG.img" stat -c %u /tmp)
+          echo "Containers see /tmp as owned by uid $OWNER"
+          if [ "$OWNER" != 65534 ]; then
+            echo "::error::Containers see /tmp as owned by uid $OWNER, not 65534 as on the cluster."
+            exit 1
+          fi
 
       - uses: nf-core/setup-nextflow@v3
         with:

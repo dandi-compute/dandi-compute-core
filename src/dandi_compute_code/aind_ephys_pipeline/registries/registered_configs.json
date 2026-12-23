@@ -69,9 +69,14 @@
     "md5": "8aec4ca1935e44f8818c4736887eb598",
     "description": "Revised configuration to let the CPU steps start on either mit_normal or mit_preemptable, whichever has room first, since DANDI's fairshare left them waiting on mit_normal alone for days. A step SLURM preempts, whose .command.log says 'DUE TO PREEMPTION', is retried, and maxRetries rises from five to eight to leave room for preemptions. The GPU sorters stay on mit_normal_gpu. Otherwise identical to revision 12."
   },
+  "v14": {
+    "path": "name-mit+engaging_revision-14.config",
+    "md5": "23065eedb8c685d1c728fa176bf5e827",
+    "description": "Revised configuration to give every step a private /tmp on the node's local disk, bound over the node's own. Pipeline release 1.5.3 puts each step's HOME in /tmp, and platformdirs in its containers refuses a cache folder below the node's /tmp, which Apptainer's user namespace shows as owned by uid 65534. Every step that imports pynwb, job_dispatch first, stopped there. The folder is removed when the step ends. Otherwise identical to revision 13."
+  },
   "default": {
-    "path": "name-mit+engaging_revision-13.config",
-    "md5": "8aec4ca1935e44f8818c4736887eb598",
+    "path": "name-mit+engaging_revision-14.config",
+    "md5": "23065eedb8c685d1c728fa176bf5e827",
     "description": "The current recommended configuration."
   }
 }
