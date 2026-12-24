@@ -1,16 +1,17 @@
 """
 Check the parameter sets the queue forms AIND capsules with against the newest pipeline release.
 
-The queue forms new capsules at the highest release tag of the pipeline repository, with the
-parameter sets named in `queue/pipeline_configs.json`. Preparing a capsule refuses parameters that
-do not pass the schema of its release. So a release whose schema those parameter sets no longer
-pass stops capsule creation. This reports that before the cluster does.
+The queue forms new capsules at the highest release tag in the cluster's checkout of the pipeline
+repository, with the parameter sets named in `queue/pipeline_configs.json`. Preparing a capsule
+refuses parameters that do not pass the schema of its release or that target another major version.
+So once that checkout has a release those parameter sets cannot be used at, capsule creation stops.
+This reports that before the cluster does.
 """
 
 import json
 import pathlib
-import re
 import subprocess
+import tempfile
 
 import beartype
 import click
@@ -20,50 +21,40 @@ import dandi_compute_code.queue
 
 _PIPELINE_REPOSITORY_URL = "https://github.com/AllenNeuralDynamics/aind-ephys-pipeline"
 _PIPELINE_PACKAGE_DIRECTORY = pathlib.Path(dandi_compute_code.aind_ephys_pipeline.__file__).parent
-_PIPELINE_CONFIGS_FILE_PATH = pathlib.Path(dandi_compute_code.queue.__file__).parent / "pipeline_configs.json"
-# The tags the queue takes for releases when it resolves the version of new capsules.
-_RELEASE_REF_RE = re.compile(
-    r"refs/tags/(?P<tag>v?(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(?:[-+][0-9A-Za-z.+-]+)?)"
-)
 
 
 @beartype.beartype
-def list_remote_tags() -> str:
-    """The tags of the pipeline repository, as `git ls-remote` prints them."""
-    listing = subprocess.check_output(["git", "ls-remote", "--tags", "--refs", _PIPELINE_REPOSITORY_URL], text=True)
-    return listing
-
-
-@beartype.beartype
-def find_latest_release(listing: str, /) -> str:
-    """The highest release tag in a `git ls-remote --tags --refs` listing."""
-    releases: dict[str, tuple[int, int, int]] = {}
-    for line in listing.splitlines():
-        match = _RELEASE_REF_RE.fullmatch(line.split("\t")[-1].strip())
-        if match is not None:
-            releases[match["tag"]] = (int(match["major"]), int(match["minor"]), int(match["patch"]))
-    if not releases:
-        message = f"No release tag found in the tags of {_PIPELINE_REPOSITORY_URL}."
-        raise ValueError(message)
-
-    latest_release = max(releases, key=releases.__getitem__)
+def find_latest_release() -> str:
+    """The release the queue would take from an up-to-date checkout of the pipeline repository."""
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        base_directory = pathlib.Path(temporary_directory)
+        clone_directory = base_directory / "aind-ephys-pipeline"
+        # Only the tags are read, so the clone leaves out the files.
+        subprocess.run(
+            ["git", "clone", "--quiet", "--bare", "--filter=tree:0", _PIPELINE_REPOSITORY_URL, str(clone_directory)],
+            check=True,
+        )
+        latest_release = dandi_compute_code.queue.PipelineQueue.resolve_latest_pipeline_version(
+            pipeline="aind+ephys", base_directory=base_directory
+        )
     return latest_release
 
 
 @beartype.beartype
 def load_queue_parameters_keys() -> list[str]:
     """The registry keys of the parameter sets the queue forms AIND capsules with."""
-    pipeline_configs = json.loads(_PIPELINE_CONFIGS_FILE_PATH.read_text())
-    parameters_keys = pipeline_configs["pipelines"]["aind+ephys"]["params"]
+    pipeline_config = dandi_compute_code.queue.PipelineQueue.load_pipeline_config()
+    parameters_keys = pipeline_config["pipelines"]["aind+ephys"]["params"]
     return parameters_keys
 
 
 @beartype.beartype
 def find_problems(*, parameters_keys: list[str], pipeline_version: str) -> dict[str, str]:
     """
-    Validate registered parameter sets against the schema the pipeline ships at *pipeline_version*.
+    Check that registered parameter sets can be used at *pipeline_version* of the pipeline.
 
-    Returns the error of each parameter set that does not pass, by its registry key.
+    Each has to pass the schema the pipeline ships at that version, and to target the same major version.
+    Returns the error of each parameter set that does not, by its registry key.
     """
     registry = json.loads((_PIPELINE_PACKAGE_DIRECTORY / "registries" / "registered_params.json").read_text())
     problems: dict[str, str] = {}
@@ -76,6 +67,13 @@ def find_problems(*, parameters_keys: list[str], pipeline_version: str) -> dict[
             )
         except dandi_compute_code.aind_ephys_pipeline.InvalidParametersError as error:
             problems[parameters_key] = str(error)
+            continue
+        target_version = parameters["pipeline_version"]
+        if target_version.removeprefix("v").split(".")[0] != pipeline_version.removeprefix("v").split(".")[0]:
+            problems[parameters_key] = (
+                f"Parameters file '{parameters_file_name}' targets pipeline version {target_version!r}, which is in "
+                f"a different major series than release {pipeline_version!r}."
+            )
     return problems
 
 
@@ -84,27 +82,28 @@ def find_problems(*, parameters_keys: list[str], pipeline_version: str) -> dict[
     "--version",
     "pipeline_version",
     default=None,
-    help="The pipeline release to check against. Defaults to the newest release of the pipeline repository.",
+    help="The release to check against, 1.2.0 or later. Defaults to the newest release of the pipeline repository.",
 )
 def main(pipeline_version: str | None):
-    """Fail when a parameter set of the queue does not pass the schema of the newest pipeline release."""
+    """Fail when a parameter set of the queue cannot be used at the newest pipeline release."""
     if pipeline_version is None:
-        pipeline_version = find_latest_release(list_remote_tags())
+        pipeline_version = find_latest_release()
     parameters_keys = load_queue_parameters_keys()
 
     problems = find_problems(parameters_keys=parameters_keys, pipeline_version=pipeline_version)
 
     for parameters_key in parameters_keys:
         outcome = "FAIL" if parameters_key in problems else "PASS"
-        click.echo(f"{outcome}  {parameters_key!r} against the parameters schema of release {pipeline_version}")
+        click.echo(f"{outcome}  {parameters_key!r} at release {pipeline_version}")
     for problem in problems.values():
         click.echo(problem)
     if problems:
         message = (
-            f"{len(problems)} of the {len(parameters_keys)} parameter sets the queue forms AIND capsules with "
-            f"do not pass the schema of release {pipeline_version}. No capsule can be formed with them at that "
-            "release. Add parameter files written for it and re-point the keys, as 'Adding a parameter set' in "
-            "`.github/CONTRIBUTING.md` describes."
+            f"{len(problems)} of the queue's {len(parameters_keys)} AIND parameter sets cannot be used at release "
+            f"{pipeline_version}. Add parameter files written for it and re-point the keys, as 'Adding a parameter "
+            "set' in `.github/CONTRIBUTING.md` describes. Run `git fetch --tags` in the cluster's "
+            "`aind-ephys-pipeline/` checkout at the same time as the re-pointed keys are pulled there. Either step "
+            "without the other stops capsule creation."
         )
         raise click.ClickException(message)
 

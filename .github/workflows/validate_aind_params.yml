@@ -1,10 +1,11 @@
 name: Validate AIND parameters against the newest release
 
-# The queue forms AIND capsules at the newest release of the pipeline repository, with the parameter
-# sets named in `queue/pipeline_configs.json`. This fails when one of them does not pass the
-# parameters schema of that release, which would stop capsule creation. It runs with the daily
-# tests rather than in the test suite, so that an upstream release cannot fail an unrelated pull
-# request. A pull request runs it only when it changes what the check reads.
+# The queue forms AIND capsules at the highest release tag in the cluster's checkout of the pipeline
+# repository, with the parameter sets named in `queue/pipeline_configs.json`. This fails when one of
+# them cannot be used at the newest upstream release, which would stop capsule creation once that
+# checkout has it. It runs with the daily tests rather than in the test suite, so that an upstream
+# release cannot fail an unrelated pull request. A pull request runs it only when it changes what the
+# check reads.
 on:
   workflow_call:
   workflow_dispatch:
@@ -26,8 +27,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
+  validate-aind-params:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Set up environment
