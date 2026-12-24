@@ -140,7 +140,7 @@ class PipelineQueue:
 
     @property
     def failed(self) -> list[JobCapsule]:
-        """Entries with logs but no output."""
+        """Entries whose run did not succeed and kept neither a postprocessed Zarr nor a spike sorting NWB file."""
         return self.with_status("failed")
 
     @property

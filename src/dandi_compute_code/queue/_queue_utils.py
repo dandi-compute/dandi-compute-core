@@ -30,7 +30,7 @@ from ._globals import (
     _PACKAGED_PIPELINE_CONFIGS_PATH,
     _VERSION_TAG_RE,
 )
-from ._job_capsule import _derive_job_status, _is_sorting_output
+from ._job_capsule import _derive_job_status
 from ._job_info import JobInfo
 from ..aind_ephys_pipeline._pipeline_version import _parse_pipeline_version
 from ..dandiset._job_id import _JOB_ID_RE, _PROVENANCE_KEY
@@ -46,6 +46,17 @@ _log = logging.getLogger(__name__)
 
 _UPSTREAM_JSONLD_URL_TEMPLATE = "https://dandiarchive.s3.amazonaws.com/dandisets/{dandiset_id}/draft/assets.jsonld"
 _BLOB_URL_TEMPLATE = "https://dandiarchive.s3.amazonaws.com/blobs/{prefix}/{infix}/{content_id}"
+
+#: Where a capsule keeps a postprocessed Zarr (``postprocessed``) or a spike sorting NWB file
+#: (``nwb``). Outputs go under ``derivatives``. A run that failed keeps what its finished steps
+#: wrote under ``logs/intermediate`` instead, unless it ran before the submission script checked
+#: Nextflow's exit status.
+_SORTING_OUTPUT_DIRECTORIES = (
+    "derivatives/postprocessed",
+    "derivatives/nwb",
+    "logs/intermediate/postprocessed",
+    "logs/intermediate/nwb",
+)
 
 
 @beartype.beartype
@@ -116,6 +127,21 @@ def _parse_capsule_location(asset_path: str, /) -> tuple[_CapsuleLocation, str] 
 def _subpath_is_under(subpath: str, directory: str) -> bool:
     """True if ``subpath`` equals ``directory`` or lives inside it."""
     return subpath == directory or subpath.startswith(f"{directory}/")
+
+
+@beartype.beartype
+def _is_sorting_output(subpath: str, /) -> bool:
+    """
+    Whether a path beneath a capsule directory is part of a postprocessed Zarr or a spike sorting NWB file.
+
+    Capsules formed before v0.12.11 hold their NWB files directly under ``derivatives``, with no
+    ``nwb`` folder around them.
+    """
+    if any(_subpath_is_under(subpath, directory) for directory in _SORTING_OUTPUT_DIRECTORIES):
+        return True
+    parts = pathlib.PurePosixPath(subpath).parts
+    is_unnested_nwb_file = len(parts) == 2 and parts[0] == "derivatives" and parts[1].endswith(".nwb")
+    return is_unnested_nwb_file
 
 
 @beartype.beartype

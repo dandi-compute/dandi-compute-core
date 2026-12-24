@@ -283,7 +283,8 @@ classes:
           The asset's path, relative to the root of the Dandiset holding the capsule. Where
           it sits beneath the capsule directory says which mapping it belongs to. The
           dataset description is `dataset_description.json`, outputs are under
-          `derivatives/` and logs are under `logs/`.
+          `derivatives/` and logs are under `logs/`. The partial outputs of a failed run may be
+          under `logs/intermediate/`, and belong to `log_paths`.
         range: string
         required: true
 

@@ -107,7 +107,7 @@ The job ID alone does not say what was run. That is recorded in the capsule's `d
 
 ## Lifecycle
 
-A capsule's status is not stored in the capsule. It is derived each time the queue is read, from which of its files exist on the archive and, for a capsule with outputs, from its Nextflow `logs/trace.txt`. A run that did not succeed is told apart by whether it kept a postprocessed Zarr or a spike sorting NWB file. The checks run from the furthest point in the lifecycle backwards, so every capsule lands on exactly one status. `jobs refresh` records the result in the `status` column of `jobs.tsv`, which is the status the dashboard shows.
+A capsule's status is not stored in the capsule. It is derived each time the queue is read, from which of its files exist on the archive and, for a capsule with outputs, from its Nextflow `logs/trace.txt`. A run that did not succeed reads as `partial_success` rather than `failed` when it kept a postprocessed Zarr or a spike sorting NWB file. The checks run from the furthest point in the lifecycle backwards, so every capsule lands on exactly one status. `jobs refresh` records the result in the `status` column of `jobs.tsv`, which is the status the dashboard shows.
 
 ```mermaid
 stateDiagram-v2
@@ -117,6 +117,7 @@ stateDiagram-v2
     stalled --> failed: a log appears<br/>(logs/ holds a file)
     failed --> partial_success: a postprocessed Zarr or<br/>an NWB file was kept
     failed --> successful: outputs appear<br/>(derivatives/ exists, no failed step in trace.txt)
+    partial_success --> successful: a later run succeeds
     pending --> [*]: clean --unsubmitted<br/>(deleted)
     pending --> archived: archive add --job ID
     stalled --> archived: archive add --job ID
@@ -149,6 +150,8 @@ A capsule that would read as `failed` is a `partial_success` instead when it hol
 | `derivatives/{name}.nwb` | The same NWB file, in capsules formed before v0.12.11, which have no `nwb/` folder |
 
 Nothing else about the status changes. A capsule with `derivatives/` and no failed step in its trace is `successful`, whatever an earlier failed run left under `logs/intermediate/`. A capsule that kept only other outputs, such as a `visualization/` folder, stays `failed`. `failure_step` is filled in for a partial success on the same terms as for a failed capsule.
+
+While a partial success stays in `001697`, `jobs create` forms no new capsule for that asset, parameters and config, as with any other status. Archive it to have the run repeated.
 
 The files are not opened, so a partial success says that these outputs exist, not that they are complete or valid.
 

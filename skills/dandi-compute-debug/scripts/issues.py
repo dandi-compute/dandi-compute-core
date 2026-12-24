@@ -22,13 +22,11 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))  # python -I drops the script dir
-from fetch_job import QUEUES, WORKSPACE, blob_url, get, load_queue
+from fetch_job import FAILED_STATUSES, QUEUES, WORKSPACE, blob_url, get, load_queue
 
 TEST_DANDISETS = {"001849"}
 # the main queue also holds the LFP pipeline's capsules
 PIPELINE = "aind+ephys"
-# a partial success also has a step that failed for good, and differs only in the outputs it kept
-FAILED_STATUSES = {"failed", "partial_success"}
 SECTIONS = {"Caused by:", "Command executed:", "Command exit status:", "Command output:", "Command error:"}
 BLOCK_END = re.compile(r"^(Work dir:|Container:|Tip:)")
 LOG_PREFIX = re.compile(r"^\w{3}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[[^\]]*\] \w+\s+\S+ - ")
@@ -198,6 +196,7 @@ def main():
                     dandiset=r["dandiset_id"],
                     asset=r["within_dandiset_path"],
                     version=r["version"],
+                    status=r["status"],
                     created=r["created_at"][:10],
                     failed=day,
                     prefix=prefix,
