@@ -239,7 +239,7 @@ Both are written as draft Dandisets with `dandi upload --allow-any-path`, since 
 | `Deploy tests` | Pull requests, merge queue | The test suite on Ubuntu with Python 3.13, plus a job with the LFP scientific stack installed |
 | `Daily tests` | Every day at 12:00 UTC | The test suite on Python 3.11 to 3.14, schema validation and the AIND parameters check, with an email on failure |
 | `Validate LinkML schemas` | Pull requests, merge queue, daily | Compiles every schema and validates every packaged data file against it with the full LinkML toolchain |
-| `Validate AIND parameters against the newest release` | Daily, and pull requests touching the AIND parameter files, their registry or `pipeline_configs.json` | Fails when a parameter set the queue forms AIND capsules with does not pass the parameters schema of the newest pipeline release |
+| `Validate AIND parameters against the newest release` | Daily, and pull requests touching the AIND parameter files, their registry or `pipeline_configs.json` | Fails when a parameter set the queue forms AIND capsules with does not pass the parameters schema of the newest pipeline release, or targets another major version |
 | `Build documentation` | Pull requests, pushes to `main` | Builds these docs with warnings as errors |
 | `Version Check` | Pull requests touching `src/` or `pyproject.toml` | Fails unless the package version was bumped |
 | `Build and upload LFP container image` | Manual | Builds and pushes the LFP container to GHCR |
