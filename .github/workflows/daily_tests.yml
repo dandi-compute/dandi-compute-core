@@ -22,10 +22,13 @@ jobs:
   ValidateSchemas:
     uses: ./.github/workflows/validate_schemas.yml
 
+  ValidateAindParams:
+    uses: ./.github/workflows/validate_aind_params.yml
+
   NotifyOnFailure:
     runs-on: ubuntu-latest
-    needs: [ DailyTests, ValidateSchemas ]
-    if: ${{ always() && (needs.DailyTests.result == 'failure' || needs.ValidateSchemas.result == 'failure') }}
+    needs: [ DailyTests, ValidateSchemas, ValidateAindParams ]
+    if: ${{ always() && (needs.DailyTests.result == 'failure' || needs.ValidateSchemas.result == 'failure' || needs.ValidateAindParams.result == 'failure') }}
     steps:
       - uses: dawidd6/action-send-mail@v22
         with:
