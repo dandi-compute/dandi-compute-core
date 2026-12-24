@@ -30,7 +30,7 @@ from ._globals import (
     _PACKAGED_PIPELINE_CONFIGS_PATH,
     _VERSION_TAG_RE,
 )
-from ._job_capsule import _derive_job_status
+from ._job_capsule import _derive_job_status, _is_sorting_output
 from ._job_info import JobInfo
 from ..aind_ephys_pipeline._pipeline_version import _parse_pipeline_version
 from ..dandiset._job_id import _JOB_ID_RE, _PROVENANCE_KEY
@@ -322,7 +322,7 @@ def _resolve_source_asset(
 
 #: Presence markers accumulated while walking the assets, collapsed into ``status`` once
 #: the walk is done (see :func:`_finalize_job_capsule_records`).
-_PRESENCE_MARKERS = ("has_code", "has_been_submitted", "has_output", "has_logs")
+_PRESENCE_MARKERS = ("has_code", "has_been_submitted", "has_output", "has_logs", "has_sorting_output")
 
 
 def _new_capsule_record() -> dict[str, object]:
@@ -385,6 +385,8 @@ def _collect_job_capsules(local_metadata: AssetsJsonldMetadata, /) -> _JobCapsul
                 record["has_logs"] = True
                 record["log_paths"][asset_path] = asset_metadata.content_id
                 log_timestamps_by_capsule.setdefault(capsule_path, []).append(asset_metadata.date_modified)
+        if _is_sorting_output(subpath):
+            record["has_sorting_output"] = True
 
         if subpath == "code/submit.sh":
             submit_sh_timestamps_by_capsule[capsule_path] = asset_metadata.date_modified
@@ -413,8 +415,10 @@ def _finalize_job_capsule_records(
 
     The presence markers gathered during the walk are collapsed into the single ``status``
     field the table carries. A capsule with output is also checked against its Nextflow trace,
-    and is ``failed`` when a step's last attempt failed. The steps that failed are recorded as
-    ``failure_step`` for every capsule whose trace shows them.
+    and is not ``successful`` when a step's last attempt failed. A run that did not succeed is
+    ``partial_success`` when it kept a postprocessed Zarr or a spike sorting NWB file, and
+    ``failed`` otherwise. The steps that failed are recorded as ``failure_step`` for every
+    capsule whose trace shows them.
     """
     provenance_cache.prefetch(collection.locations_by_capsule)
     capsule_paths_that_ran = [

@@ -27,6 +27,8 @@ from fetch_job import QUEUES, WORKSPACE, blob_url, get, load_queue
 TEST_DANDISETS = {"001849"}
 # the main queue also holds the LFP pipeline's capsules
 PIPELINE = "aind+ephys"
+# a partial success also has a step that failed for good; it only kept a postprocessed Zarr or an NWB file
+FAILED_STATUSES = {"failed", "partial_success"}
 SECTIONS = {"Caused by:", "Command executed:", "Command exit status:", "Command output:", "Command error:"}
 BLOCK_END = re.compile(r"^(Work dir:|Container:|Tip:)")
 LOG_PREFIX = re.compile(r"^\w{3}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[[^\]]*\] \w+\s+\S+ - ")
@@ -175,7 +177,7 @@ def main():
         for p in paths:
             by_job.setdefault(p["job_id"], []).append(p)
         for r in rows:
-            if r["status"] != "failed" or (source == "main" and r["dandiset_id"] in TEST_DANDISETS):
+            if r["status"] not in FAILED_STATUSES or (source == "main" and r["dandiset_id"] in TEST_DANDISETS):
                 continue
             if r.get("pipeline", PIPELINE) != PIPELINE:
                 continue

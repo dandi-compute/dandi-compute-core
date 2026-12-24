@@ -143,6 +143,11 @@ class PipelineQueue:
         """Entries with logs but no output."""
         return self.with_status("failed")
 
+    @property
+    def partial_success(self) -> list[JobCapsule]:
+        """Entries whose run did not succeed but kept a postprocessed Zarr or a spike sorting NWB file."""
+        return self.with_status("partial_success")
+
     def entry_for(self, *, within_dandiset_path: str, config: str | None = None) -> JobCapsule:
         """
         Return the entry with the given ``within_dandiset_path`` (and ``config``).

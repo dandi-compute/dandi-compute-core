@@ -108,7 +108,7 @@ erDiagram
         string codebase "this package's version"
         string content_id FK "null if unresolved"
         int asset_size_bytes "null if unresolved"
-        enum status "pending, stalled, failed, successful, unknown"
+        enum status "pending, stalled, failed, partial_success, successful, unknown"
         string failure_step "failed steps in logs/trace.txt, null if none"
         datetime created_at
         datetime job_submission_time

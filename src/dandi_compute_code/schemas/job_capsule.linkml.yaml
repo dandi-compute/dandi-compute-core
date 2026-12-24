@@ -32,9 +32,19 @@ enums:
       failed:
         description: >-
           Logs exist without output, or output exists but the Nextflow trace shows a step
-          whose last attempt failed or was aborted. Logs without output cover both a run still
-          in progress and a run that failed, because nothing recorded about a capsule tells
-          the two apart.
+          whose last attempt failed or was aborted. Either way the capsule holds neither a
+          postprocessed Zarr nor a spike sorting NWB file. Logs without output cover both a run
+          still in progress and a run that failed, because nothing recorded about a capsule
+          tells the two apart.
+
+      partial_success:
+        description: >-
+          The run did not succeed, on the same terms as failed, but the capsule holds a
+          postprocessed Zarr or a spike sorting NWB file. They sit under
+          `derivatives/postprocessed` and `derivatives/nwb`, or under `logs/intermediate` in
+          the same two folders when the run kept its partial outputs with its logs. Capsules
+          formed before v0.12.11 hold their NWB files directly under `derivatives`. Outputs of
+          the steps that did not finish, such as quality control, are missing.
 
       successful:
         description: >-

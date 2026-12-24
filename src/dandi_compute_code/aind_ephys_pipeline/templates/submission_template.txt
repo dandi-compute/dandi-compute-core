@@ -157,9 +157,9 @@ tree "$RESULTS_PATH" || find "$RESULTS_PATH" -print
 echo "=== End of directory tree ==="
 
 # A step that failed for good makes Nextflow exit non-zero, and whatever the other steps wrote
-# is partial. Nothing goes under derivatives/, so the capsule reads as failed. The Nextflow
-# reports go into logs/, since the trace names the failed step, and the partial outputs into
-# logs/intermediate/ for debugging. A requeued run's earlier partial outputs are replaced.
+# is partial. Nothing goes under derivatives/, so the capsule never reads as successful. The
+# Nextflow reports go into logs/, since the trace names the failed step, and the partial outputs
+# into logs/intermediate/ for debugging. A requeued run's earlier partial outputs are replaced.
 if [ "$NEXTFLOW_EXIT_STATUS" -ne 0 ]; then
     echo "=== nextflow exited with status $NEXTFLOW_EXIT_STATUS; uploading logs and partial outputs ==="
     CAPSULE_LOGS="$(dirname "$RESULTS_PATH")/logs"
