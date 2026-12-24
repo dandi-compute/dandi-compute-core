@@ -35,6 +35,16 @@ def test_registered_params_md5_matches_files(key: str) -> None:
 
 
 @pytest.mark.ai_generated
+def test_every_params_file_is_registered() -> None:
+    """A parameters file the registry does not name would never be checked against a schema."""
+    registered_file_names = {entry["path"] for entry in _PARAMS_REGISTRY.values()}
+
+    file_names = {path.name for path in (_PIPELINE_DIRECTORY / "params").glob("*.json")}
+
+    assert file_names - registered_file_names == set()
+
+
+@pytest.mark.ai_generated
 @pytest.mark.parametrize("key", sorted(_PARAMS_REGISTRY))
 def test_registered_params_conform_to_the_schema_of_their_own_pipeline_version(key: str) -> None:
     """A parameters file conforms to the upstream schema of the pipeline version it declares it was written for."""
