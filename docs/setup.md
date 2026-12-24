@@ -170,7 +170,7 @@ import dandi_compute_code.queue as queue
 
 state = queue.PipelineQueue.from_dandi()      # the live queue, rebuilt from 001697
 print(len(state), "capsules")
-for capsule in state.failed:
+for capsule in state.failed + state.partial_success:
     print(capsule.job.job_id, capsule.job.within_dandiset_path)
 
 queue.PipelineQueue.has_pending_jobs()       # same check as `jobs pending`

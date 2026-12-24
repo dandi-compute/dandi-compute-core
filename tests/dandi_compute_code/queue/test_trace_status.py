@@ -18,9 +18,21 @@ def _trace(*rows: str, header: str = _HEADER) -> str:
     return trace_text
 
 
-def _refreshed_entry(*, entry: JobCapsule, trace_text: str | None, with_output: bool = True) -> JobCapsule:
-    """Rebuild the queue over *entry*'s capsule, holding *trace_text* as its trace, and return its entry."""
-    files = job_capsule_files(entry=entry, with_logs=True, with_output=with_output, submitted=True)
+#: An output that is neither a postprocessed Zarr nor a spike sorting NWB file.
+_OTHER_OUTPUT_SUBPATHS = ("derivatives/visualization/psd.png",)
+
+
+def _refreshed_entry(
+    *, entry: JobCapsule, trace_text: str | None, subpaths: tuple[str, ...] = _OTHER_OUTPUT_SUBPATHS
+) -> JobCapsule:
+    """
+    Rebuild the queue over *entry*'s capsule and return its entry.
+
+    The capsule holds a log, *trace_text* as its trace, and a file at each of *subpaths*.
+    """
+    files = job_capsule_files(entry=entry, with_logs=True, submitted=True)
+    for subpath in subpaths:
+        files[f"{entry.capsule_path()}/{subpath}"] = ""
     if trace_text is not None:
         files[f"{entry.capsule_path()}/logs/trace.txt"] = trace_text
     empty_upstream_metadata = AssetsJsonldMetadata(content_id_to_asset={}, path_to_asset_metadata={})
@@ -124,9 +136,116 @@ def test_failed_capsule_without_output_records_its_failure_step(example_pipeline
     entry = example_pipeline_queue.entry_for(within_dandiset_path="sub-successful")
     trace_text = _trace("1\taa/000001\t101\tjob_dispatch\tFAILED\t1\t2026-07-16 10:00:00.000\t1m\t50s")
 
-    refreshed_entry = _refreshed_entry(entry=entry, trace_text=trace_text, with_output=False)
+    refreshed_entry = _refreshed_entry(entry=entry, trace_text=trace_text, subpaths=())
 
     assert (refreshed_entry.status, refreshed_entry.failure_step) == ("failed", "job_dispatch")
+
+
+_FAILED_TRACE = _trace(
+    "1\taa/000001\t101\tnwb_units\tCOMPLETED\t0\t2026-07-16 10:00:00.000\t1m\t50s",
+    "2\taa/000002\t102\tquality_control\tFAILED\t1\t2026-07-16 10:01:00.000\t1m\t50s",
+)
+_DONE_TRACE = _trace(
+    "1\taa/000001\t101\tnwb_units\tCOMPLETED\t0\t2026-07-16 10:00:00.000\t1m\t50s",
+    "2\taa/000002\t102\tquality_control\tCOMPLETED\t0\t2026-07-16 10:01:00.000\t1m\t50s",
+)
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("subpaths", "trace_text", "expected_status", "expected_failure_step"),
+    [
+        pytest.param(
+            ("derivatives/postprocessed/recording1.zarr",),
+            _FAILED_TRACE,
+            "partial_success",
+            "quality_control",
+            id="postprocessed-zarr",
+        ),
+        pytest.param(
+            ("derivatives/nwb/recording1.nwb",), _FAILED_TRACE, "partial_success", "quality_control", id="nwb-folder"
+        ),
+        pytest.param(
+            ("derivatives/recording1.nwb", "derivatives/visualization/psd.png"),
+            _FAILED_TRACE,
+            "partial_success",
+            "quality_control",
+            id="nwb-file-directly-under-derivatives",
+        ),
+        pytest.param(
+            ("logs/intermediate/postprocessed/recording1.zarr",),
+            _FAILED_TRACE,
+            "partial_success",
+            "quality_control",
+            id="postprocessed-zarr-kept-with-the-logs",
+        ),
+        pytest.param(
+            ("logs/intermediate/nwb/recording1.nwb",),
+            _FAILED_TRACE,
+            "partial_success",
+            "quality_control",
+            id="nwb-kept-with-the-logs",
+        ),
+        pytest.param(
+            ("logs/intermediate/nwb/recording1.nwb",), None, "partial_success", None, id="kept-with-the-logs-no-trace"
+        ),
+        pytest.param(
+            ("derivatives/visualization/psd.png", "logs/intermediate/nwb/recording1.nwb"),
+            _FAILED_TRACE,
+            "partial_success",
+            "quality_control",
+            id="kept-with-the-logs-beside-other-output",
+        ),
+        pytest.param(
+            ("derivatives/quality_control.json", "derivatives/visualization/recording1/psd.png"),
+            _FAILED_TRACE,
+            "failed",
+            "quality_control",
+            id="output-without-zarr-or-nwb",
+        ),
+        pytest.param(
+            ("logs/intermediate/visualization/psd.png",),
+            _FAILED_TRACE,
+            "failed",
+            "quality_control",
+            id="kept-with-the-logs-without-zarr-or-nwb",
+        ),
+        pytest.param(
+            ("derivatives/postprocessed_report/summary.txt", "derivatives/nwb_report.txt"),
+            _FAILED_TRACE,
+            "failed",
+            "quality_control",
+            id="folder-names-that-only-start-alike",
+        ),
+        pytest.param(
+            ("derivatives/postprocessed/recording1.zarr", "derivatives/nwb/recording1.nwb"),
+            _DONE_TRACE,
+            "successful",
+            None,
+            id="every-step-done",
+        ),
+        pytest.param(
+            ("derivatives/nwb/recording1.nwb", "logs/intermediate/nwb/recording1.nwb"),
+            _DONE_TRACE,
+            "successful",
+            None,
+            id="every-step-done-after-an-earlier-failed-run",
+        ),
+    ],
+)
+def test_run_that_did_not_succeed_is_a_partial_success_when_it_kept_a_zarr_or_nwb_output(
+    example_pipeline_queue: PipelineQueue,
+    subpaths: tuple[str, ...],
+    trace_text: str | None,
+    expected_status: str,
+    expected_failure_step: str | None,
+) -> None:
+    """A postprocessed Zarr or a spike sorting NWB file sets a failed run apart, and changes nothing else."""
+    entry = example_pipeline_queue.entry_for(within_dandiset_path="sub-successful")
+
+    refreshed_entry = _refreshed_entry(entry=entry, trace_text=trace_text, subpaths=subpaths)
+
+    assert (refreshed_entry.status, refreshed_entry.failure_step) == (expected_status, expected_failure_step)
 
 
 @pytest.mark.ai_generated

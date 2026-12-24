@@ -575,7 +575,7 @@ def test_submission_script_keeps_partial_outputs_under_the_logs_when_nextflow_fa
     capsule: dict[str, pathlib.Path],
 ) -> None:
     """
-    A run in which a step failed for good reads as failed, with nothing under derivatives/.
+    A run in which a step failed for good never reads as successful, since nothing goes under derivatives/.
 
     The Nextflow reports and the run provenance go into the logs, since the trace names the
     failed step. The partial outputs of the steps that finished go into `logs/intermediate/` for

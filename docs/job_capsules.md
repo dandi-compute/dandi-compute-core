@@ -107,7 +107,7 @@ The job ID alone does not say what was run. That is recorded in the capsule's `d
 
 ## Lifecycle
 
-A capsule's status is not stored in the capsule. It is derived each time the queue is read, from which of its files exist on the archive and, for a capsule with outputs, from its Nextflow `logs/trace.txt`. The checks run from the furthest point in the lifecycle backwards, so every capsule lands on exactly one status. `jobs refresh` records the result in the `status` column of `jobs.tsv`, which is the status the dashboard shows.
+A capsule's status is not stored in the capsule. It is derived each time the queue is read, from which of its files exist on the archive and, for a capsule with outputs, from its Nextflow `logs/trace.txt`. A run that did not succeed reads as `partial_success` rather than `failed` when it kept a postprocessed Zarr or a spike sorting NWB file. The checks run from the furthest point in the lifecycle backwards, so every capsule lands on exactly one status. `jobs refresh` records the result in the `status` column of `jobs.tsv`, which is the status the dashboard shows.
 
 ```mermaid
 stateDiagram-v2
@@ -115,12 +115,15 @@ stateDiagram-v2
     [*] --> pending: prepared and uploaded<br/>(code/ exists)
     pending --> stalled: array task claims it<br/>(code/submitted_date-* uploaded)
     stalled --> failed: a log appears<br/>(logs/ holds a file)
+    failed --> partial_success: a postprocessed Zarr or<br/>an NWB file was kept
     failed --> successful: outputs appear<br/>(derivatives/ exists, no failed step in trace.txt)
+    partial_success --> successful: a later run succeeds
     pending --> [*]: clean --unsubmitted<br/>(deleted)
     pending --> archived: archive add --job ID
     stalled --> archived: archive add --job ID
     failed --> archived: archive add --job ID
     failed --> archived: archive copy, then archive prune
+    partial_success --> archived: archive add --job ID
     archived --> [*]
     successful --> [*]
 ```
@@ -129,11 +132,28 @@ stateDiagram-v2
 |---|---|---|
 | `pending` | `code/` but no submitted marker | Formed and waiting for a dispatcher. |
 | `stalled` | A `code/submitted*` marker, but no logs | Claimed by an array task, with no logs uploaded yet. Logs are uploaded when a run finishes, so a capsule sits here for its whole run. It also stays here if its task died before uploading anything. An AIND run cut short by its time limit or by preemption is requeued, up to six times, and stays here with its claim on the requeued task. Past that cap, or when stopped by `scancel`, it uploads its logs first, so it moves on to `failed`. |
-| `failed` | Logs, but no `derivatives/`. Or `derivatives/` with a step in `logs/trace.txt` whose last attempt failed | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. A capsule whose trace shows a failed step is failed even when it has outputs. Those outputs are partial, and were uploaded by runs from before the submission script checked Nextflow's exit status. Newer AIND runs keep their partial outputs under `logs/intermediate/` instead. |
+| `failed` | Logs, but no `derivatives/`. Or `derivatives/` with a step in `logs/trace.txt` whose last attempt failed. Either way, no postprocessed Zarr and no spike sorting NWB file | Logs were uploaded without outputs. A run that uploads its logs part way through reads the same, and nothing on the archive tells the two apart, so they share one status. A capsule whose trace shows a failed step is not successful even when it has outputs. Those outputs are partial, and were uploaded by runs from before the submission script checked Nextflow's exit status. Newer AIND runs keep their partial outputs under `logs/intermediate/` instead. |
+| `partial_success` | The same as `failed`, but with a postprocessed Zarr or a spike sorting NWB file | The run did not succeed, but the outputs of the steps that finished can still be used. The outputs of the others, such as quality control, are missing. See [Partial successes](#partial-successes). |
 | `successful` | `derivatives/`, and no failed step in `logs/trace.txt` | Every step ended done and the outputs were uploaded. |
 | `unknown` | None of the above | Also the fallback for a status cell in `jobs.tsv` that is empty or unrecognised. |
 
 `archived` is not a status. An archived capsule has moved to `001873`, where it keeps whichever status it had. Asking `archive add --job` to archive a capsule that is already in `001873` and no longer in `001697` is not an error. The capsule is reported as already archived and skipped. `archive copy` followed by `archive prune` reaches the same state in two steps, and deletes from `001697` only what is confirmed in `001873` (see [Setup](setup.md)).
+
+### Partial successes
+
+A capsule that would read as `failed` is a `partial_success` instead when it holds a file in any of these places.
+
+| Path in the capsule | Holds |
+|---|---|
+| `derivatives/postprocessed/` or `logs/intermediate/postprocessed/` | The postprocessed Zarr |
+| `derivatives/nwb/` or `logs/intermediate/nwb/` | The spike sorting NWB file |
+| `derivatives/{name}.nwb` | The same NWB file, in capsules formed before v0.12.11, which have no `nwb/` folder |
+
+Nothing else about the status changes. A capsule with `derivatives/` and no failed step in its trace is `successful`, whatever an earlier failed run left under `logs/intermediate/`. A capsule that kept only other outputs, such as a `visualization/` folder, stays `failed`. `failure_step` is filled in for a partial success on the same terms as for a failed capsule.
+
+While a partial success stays in `001697`, `jobs create` forms no new capsule for that asset, parameters and config, as with any other status. Archive it to have the run repeated.
+
+The files are not opened, so a partial success says that these outputs exist, not that they are complete or valid.
 
 ### Failed steps
 

@@ -14,7 +14,7 @@ import json
 import pathlib
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, get_args
 
 import beartype
 
@@ -24,10 +24,10 @@ from ..dandiset._globals import _dandiset_derivatives_relative_dir
 #: Where a job capsule has reached in its lifecycle. The one status field replaces the
 #: presence flags (``has_code``, ``has_been_submitted``, ``has_logs``, ``has_output``)
 #: the table used to carry, and names the same subsets the queue selects on.
-JobStatus = Literal["pending", "stalled", "failed", "successful", "unknown"]
+JobStatus = Literal["pending", "stalled", "failed", "partial_success", "successful", "unknown"]
 
 #: Every value :data:`JobStatus` allows, for validating a status read back from a table.
-JOB_STATUSES: tuple[JobStatus, ...] = ("pending", "stalled", "failed", "successful", "unknown")
+JOB_STATUSES: tuple[JobStatus, ...] = get_args(JobStatus)
 
 #: Column order for the ``jobs.tsv`` table. The asset path mappings are left out and kept in
 #: ``paths.tsv`` instead, so each ``jobs.tsv`` row stays short enough to read as a table.
@@ -93,7 +93,13 @@ def _coerce_status(value: object, /) -> JobStatus:
 
 @beartype.beartype
 def _derive_job_status(
-    *, has_code: bool, has_been_submitted: bool, has_logs: bool, has_output: bool, has_failed_step: bool = False
+    *,
+    has_code: bool,
+    has_been_submitted: bool,
+    has_logs: bool,
+    has_output: bool,
+    has_failed_step: bool = False,
+    has_sorting_output: bool = False,
 ) -> JobStatus:
     """
     Collapse the observed presence of a capsule's directories into a single status.
@@ -106,8 +112,12 @@ def _derive_job_status(
     they are one status rather than two overlapping ones.
 
     Output does not make a run successful on its own. A run whose Nextflow trace shows a step
-    whose last attempt failed is ``"failed"`` even when outputs were uploaded, since those
-    outputs are partial.
+    whose last attempt failed is not ``"successful"`` even when outputs were uploaded, since
+    those outputs are partial.
+
+    A run that did not succeed is ``"partial_success"`` rather than ``"failed"`` when it kept a
+    postprocessed Zarr or a spike sorting NWB file. Those can be used without the outputs of
+    the steps that never finished, such as quality control.
 
     Parameters
     ----------
@@ -121,11 +131,14 @@ def _derive_job_status(
         A ``derivatives`` directory is present.
     has_failed_step : bool, optional
         The capsule's ``logs/trace.txt`` shows a step whose last attempt failed or was aborted.
+    has_sorting_output : bool, optional
+        A postprocessed Zarr or a spike sorting NWB file is present
+        (see :func:`._queue_utils._is_sorting_output`).
     """
-    if has_output:
-        return "failed" if has_failed_step else "successful"
-    if has_logs:
-        return "failed"
+    if has_output and not has_failed_step:
+        return "successful"
+    if has_output or has_logs:
+        return "partial_success" if has_sorting_output else "failed"
     if has_been_submitted:
         return "stalled"
     if has_code:

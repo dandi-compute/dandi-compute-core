@@ -47,6 +47,17 @@ _log = logging.getLogger(__name__)
 _UPSTREAM_JSONLD_URL_TEMPLATE = "https://dandiarchive.s3.amazonaws.com/dandisets/{dandiset_id}/draft/assets.jsonld"
 _BLOB_URL_TEMPLATE = "https://dandiarchive.s3.amazonaws.com/blobs/{prefix}/{infix}/{content_id}"
 
+#: Where a capsule keeps a postprocessed Zarr (``postprocessed``) or a spike sorting NWB file
+#: (``nwb``). Outputs go under ``derivatives``. A run that failed keeps what its finished steps
+#: wrote under ``logs/intermediate`` instead, unless it ran before the submission script checked
+#: Nextflow's exit status.
+_SORTING_OUTPUT_DIRECTORIES = (
+    "derivatives/postprocessed",
+    "derivatives/nwb",
+    "logs/intermediate/postprocessed",
+    "logs/intermediate/nwb",
+)
+
 
 @beartype.beartype
 def _find_segment_index(parts: tuple[str, ...], prefix: str, start: int = 0) -> int | None:
@@ -116,6 +127,21 @@ def _parse_capsule_location(asset_path: str, /) -> tuple[_CapsuleLocation, str] 
 def _subpath_is_under(subpath: str, directory: str) -> bool:
     """True if ``subpath`` equals ``directory`` or lives inside it."""
     return subpath == directory or subpath.startswith(f"{directory}/")
+
+
+@beartype.beartype
+def _is_sorting_output(subpath: str, /) -> bool:
+    """
+    Whether a path beneath a capsule directory is part of a postprocessed Zarr or a spike sorting NWB file.
+
+    Capsules formed before v0.12.11 hold their NWB files directly under ``derivatives``, with no
+    ``nwb`` folder around them.
+    """
+    if any(_subpath_is_under(subpath, directory) for directory in _SORTING_OUTPUT_DIRECTORIES):
+        return True
+    parts = pathlib.PurePosixPath(subpath).parts
+    is_unnested_nwb_file = len(parts) == 2 and parts[0] == "derivatives" and parts[1].endswith(".nwb")
+    return is_unnested_nwb_file
 
 
 @beartype.beartype
@@ -322,7 +348,7 @@ def _resolve_source_asset(
 
 #: Presence markers accumulated while walking the assets, collapsed into ``status`` once
 #: the walk is done (see :func:`_finalize_job_capsule_records`).
-_PRESENCE_MARKERS = ("has_code", "has_been_submitted", "has_output", "has_logs")
+_PRESENCE_MARKERS = ("has_code", "has_been_submitted", "has_output", "has_logs", "has_sorting_output")
 
 
 def _new_capsule_record() -> dict[str, object]:
@@ -385,6 +411,8 @@ def _collect_job_capsules(local_metadata: AssetsJsonldMetadata, /) -> _JobCapsul
                 record["has_logs"] = True
                 record["log_paths"][asset_path] = asset_metadata.content_id
                 log_timestamps_by_capsule.setdefault(capsule_path, []).append(asset_metadata.date_modified)
+        if _is_sorting_output(subpath):
+            record["has_sorting_output"] = True
 
         if subpath == "code/submit.sh":
             submit_sh_timestamps_by_capsule[capsule_path] = asset_metadata.date_modified
@@ -413,8 +441,10 @@ def _finalize_job_capsule_records(
 
     The presence markers gathered during the walk are collapsed into the single ``status``
     field the table carries. A capsule with output is also checked against its Nextflow trace,
-    and is ``failed`` when a step's last attempt failed. The steps that failed are recorded as
-    ``failure_step`` for every capsule whose trace shows them.
+    and is not ``successful`` when a step's last attempt failed. A run that did not succeed is
+    ``partial_success`` when it kept a postprocessed Zarr or a spike sorting NWB file, and
+    ``failed`` otherwise. The steps that failed are recorded as ``failure_step`` for every
+    capsule whose trace shows them.
     """
     provenance_cache.prefetch(collection.locations_by_capsule)
     capsule_paths_that_ran = [
