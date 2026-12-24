@@ -224,6 +224,52 @@ def test_cli_aind_prepare_passes_config_key(base_directory: pathlib.Path) -> Non
 
 
 @pytest.mark.ai_generated
+def test_cli_aind_prepare_without_submit_leaves_the_capsule_to_the_dispatch(base_directory: pathlib.Path) -> None:
+    """dandicompute prepare aind submits nothing on its own and names the command that runs the capsule."""
+    script_file_path = pathlib.Path("/tmp/submit.sh")
+    runner = CliRunner()
+
+    with (
+        mock.patch.dict("os.environ", {"DANDI_API_KEY": "test-key"}),
+        mock.patch(f"{_GROUP}.prepare_aind_ephys_job", return_value=script_file_path),
+        mock.patch(f"{_GROUP}.submit_job") as mock_submit,
+    ):
+        result = runner.invoke(
+            _dandicompute_group,
+            ["prepare", "aind", "--base", str(base_directory), "--id", "abc123", "--version", "v1.2.3"],
+        )
+
+    assert result.exit_code == 0, result.output
+    mock_submit.assert_not_called()
+    assert "pending in Dandiset 001697" in result.output
+    assert "dandicompute jobs dispatch" in result.output
+    assert str(script_file_path) in result.output
+    assert "dandicompute submit" not in result.output
+
+
+@pytest.mark.ai_generated
+def test_cli_aind_prepare_submit_submits_the_prepared_script(base_directory: pathlib.Path) -> None:
+    """dandicompute prepare aind --submit submits the script it prepared, and does not point to the dispatch."""
+    script_file_path = pathlib.Path("/tmp/submit.sh")
+    runner = CliRunner()
+
+    with (
+        mock.patch.dict("os.environ", {"DANDI_API_KEY": "test-key"}),
+        mock.patch(f"{_GROUP}.prepare_aind_ephys_job", return_value=script_file_path),
+        mock.patch(f"{_GROUP}.submit_job", return_value=None) as mock_submit,
+    ):
+        result = runner.invoke(
+            _dandicompute_group,
+            ["prepare", "aind", "--base", str(base_directory), "--id", "abc123", "--version", "v1.2.3", "--submit"],
+        )
+
+    assert result.exit_code == 0, result.output
+    mock_submit.assert_called_once_with(script_file_path=script_file_path)
+    assert f"Processing script at: {script_file_path}" in result.output
+    assert "jobs dispatch" not in result.output
+
+
+@pytest.mark.ai_generated
 def test_cli_clean_unsubmitted_calls_helper(base_directory: pathlib.Path) -> None:
     """dandicompute clean --unsubmitted delegates to PipelineQueue and reports removed paths."""
     fake_removed = ["derivatives/dandisets-000/dandiset-000001/sub-mouse01/pipeline-test/job-240101aa0001"]

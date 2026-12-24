@@ -161,28 +161,6 @@ def _clean_command(
             _styled_echo(text="\nNo unsubmitted capsules found.", color="yellow")
 
 
-# dandicompute submit [OPTIONS]
-@_dandicompute_group.command(name="submit")
-@click.option(
-    "--script",
-    "script_file_path",
-    help="Path to the submission script file.",
-    required=True,
-    type=click.Path(exists=True, dir_okay=False, path_type=pathlib.Path),
-)
-@click.option(
-    "--silent",
-    help="Suppress informational log output.",
-    required=False,
-    is_flag=True,
-    default=False,
-)
-def _submit_command(script_file_path: pathlib.Path, silent: bool = False) -> None:
-    """Submit a previously prepared pipeline script via sbatch."""
-    _configure_logging(silent=silent)
-    submit_job(script_file_path=script_file_path)
-
-
 # dandicompute prepare
 @_dandicompute_group.group(name="prepare")
 def _prepare_group() -> None:
@@ -320,7 +298,9 @@ def _prepare_aind_command(
         return
 
     _styled_echo(
-        text=f"\n\nTo submit the job, run:\n\n\tdandicompute submit --script {script_file_path}\n\n",
+        text=f"\n\nThe job capsule is pending in Dandiset {_JOB_CAPSULES_DANDISET_ID}. "
+        "The next `dandicompute jobs dispatch` runs it.\n\n"
+        f"Script prepared at: {script_file_path}\n\n",
         color="yellow",
     )
 

@@ -13,7 +13,6 @@ from dandi_compute_code._cli import _dandicompute_group
         (["--help"], "Run compute workflows and job management tasks for DANDI assets."),
         (["prepare", "--help"], "Run preparation workflows that generate submission scripts."),
         (["prepare", "aind", "--help"], "Prepare an AIND ephys job, or create test job capsules with --test."),
-        (["submit", "--help"], "Submit a previously prepared pipeline script via sbatch."),
         (["clean", "--help"], "Clean work, finished dispatch directories or unsubmitted capsules."),
         (["jobs", "--help"], "Create, dispatch and report on job capsules."),
         (
@@ -66,10 +65,11 @@ def test_cli_help_includes_descriptions(args: list[str], expected_text: str) -> 
         ["jobs", "clean", "--help"],
         ["jobs", "process", "--help"],
         ["delete", "--help"],
+        ["submit", "--help"],
     ],
 )
 def test_cli_removed_commands_are_gone(args: list[str]) -> None:
-    """The retired queue group, its stats and clean commands, and the old process and delete names are gone."""
+    """The retired queue group, its stats and clean commands, the old process and delete names, and submit are gone."""
     runner = CliRunner()
     result = runner.invoke(_dandicompute_group, args)
 
