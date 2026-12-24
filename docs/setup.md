@@ -141,6 +141,8 @@ To throw away capsules that were never claimed, for example after changing a par
 dandicompute clean --unsubmitted
 ```
 
+Each capsule's status is read from the live archive right before it is deleted, so one that was claimed in the meantime is kept.
+
 To clear capsules out of the failed runs archive itself, delete them by job ID, or by pipeline version:
 
 ```bash
@@ -151,7 +153,7 @@ dandicompute archive delete --version v1.3.0 --pipeline aind+ephys --preview    
 dandicompute archive delete --version v1.3.0 --pipeline aind+ephys              # delete them
 ```
 
-The command only deletes from `001873`. Every capsule given to `--job` must be `pending`, so it was never claimed and holds no logs or outputs. If any is not, the command names each one with its status and deletes nothing. `--force` skips that check. An ID that is not in `001873` is skipped, so the same list can be run again after a failure part way through. `--version` selects capsules of every status, including failed ones with logs. A version must always be paired with its pipeline, so one version number cannot clobber the capsules of every pipeline that shares it. The version is matched against the `version` column of its `jobs.tsv`, with or without the leading `v`. A version without build metadata, such as `v1.3.0`, also selects its builds, such as `v1.3.0+b268fd2`. `--preview` prints the provenance of each selected capsule (its job ID, status, source asset, pipeline, exact version, params, config and codebase) so you can check the selection before deleting. Run `dandicompute jobs refresh` afterwards so the archive's `jobs.tsv` drops the deleted capsules.
+The command only deletes from `001873`. Every capsule given to `--job` must be `pending`, so it was never claimed and holds no logs or outputs. If any is not, the command names each one with its status and deletes nothing. The status is read again from the live archive right before anything is deleted, so a capsule claimed in the meantime also stops the command. `--force` skips that check. An ID that is not in `001873` is skipped, so the same list can be run again after a failure part way through. `--version` selects capsules of every status, including failed ones with logs. A version must always be paired with its pipeline, so one version number cannot clobber the capsules of every pipeline that shares it. The version is matched against the `version` column of its `jobs.tsv`, with or without the leading `v`. A version without build metadata, such as `v1.3.0`, also selects its builds, such as `v1.3.0+b268fd2`. `--preview` prints the provenance of each selected capsule (its job ID, status, source asset, pipeline, exact version, params, config and codebase) so you can check the selection before deleting. Run `dandicompute jobs refresh` afterwards so the archive's `jobs.tsv` drops the deleted capsules.
 
 ### Tidy the cluster
 
