@@ -30,9 +30,9 @@ JobStatus = Literal["pending", "stalled", "failed", "partial_success", "successf
 JOB_STATUSES: tuple[JobStatus, ...] = ("pending", "stalled", "failed", "partial_success", "successful", "unknown")
 
 #: Where a capsule keeps a postprocessed Zarr (``postprocessed``) or a spike sorting NWB file
-#: (``nwb``). A run that failed keeps what its finished steps wrote under ``logs/intermediate``.
-#: Runs from before the submission script checked Nextflow's exit status uploaded it as
-#: ``derivatives``.
+#: (``nwb``). Outputs go under ``derivatives``. A run that failed keeps what its finished steps
+#: wrote under ``logs/intermediate`` instead, unless it ran before the submission script checked
+#: Nextflow's exit status.
 _SORTING_OUTPUT_PREFIXES = tuple(
     f"{results_directory}/{name}/"
     for results_directory in ("derivatives", "logs/intermediate")
