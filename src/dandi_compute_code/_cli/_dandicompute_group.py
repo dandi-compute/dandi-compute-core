@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import pathlib
@@ -5,6 +6,7 @@ import re
 
 import beartype
 import click
+import tabulate2
 
 from ._backup_group import _backup_group
 from ._clean_work_directory import clean_work_directory
@@ -507,6 +509,95 @@ def _jobs_creatable_command(
     if not silent:
         _styled_echo(text=str(len(labels)), color="green" if labels else "yellow")
     context.exit(0 if labels else 1)
+
+
+# dandicompute jobs coverage [OPTIONS]
+@_jobs_group.command(name="coverage")
+@click.option(
+    "--pipeline",
+    "pipeline",
+    help="The pipeline to report on (e.g. 'lfp' or 'aind+ephys').",
+    required=False,
+    type=str,
+    default="aind+ephys",
+    show_default=True,
+)
+@click.option(
+    "--output",
+    "output_file_path",
+    help="Also write the figures to this file, as JSON.",
+    required=False,
+    type=click.Path(dir_okay=False, path_type=pathlib.Path),
+    default=None,
+)
+@click.option(
+    "--silent",
+    help="Suppress informational log output and the printed result.",
+    required=False,
+    is_flag=True,
+    default=False,
+)
+def _jobs_coverage_command(
+    pipeline: str = "aind+ephys",
+    output_file_path: pathlib.Path | None = None,
+    silent: bool = False,
+) -> None:
+    """Report how many qualifying assets have been processed, per Dandiset.
+
+    An asset counts as successful when any job capsule of the pipeline succeeded for it, whatever
+    its version, parameters or config.
+
+    The column of each parameter set only counts capsules formed with the file the set's key points
+    at now. It starts over when a release points the key at a new file.
+
+    Reads only public data, so it needs no DANDI_API_KEY, and uploads nothing.
+    """
+    _configure_logging(silent=silent)
+    configured_pipelines = PipelineQueue.load_pipeline_config().get("pipelines", {})
+    if pipeline not in configured_pipelines:
+        message = f"'{pipeline}' is not configured. Configured pipelines are: {', '.join(configured_pipelines)}."
+        raise click.BadParameter(message, param_hint="'--pipeline'")
+
+    coverage = PipelineQueue.summarize_job_coverage(pipeline)
+    if output_file_path is not None:
+        output_file_path.parent.mkdir(parents=True, exist_ok=True)
+        output_file_path.write_text(json.dumps(coverage, indent=2) + "\n")
+    if silent:
+        return
+
+    total = coverage["total"]
+    _styled_echo(
+        text=f"\n{total['successful']} of {total['qualifying']} qualifying assets have a successful {pipeline} "
+        f"job capsule ({_format_percent(total)}).\n",
+        color="green" if total["successful"] else "yellow",
+    )
+    click.echo(_coverage_table(coverage))
+
+
+@beartype.beartype
+def _format_percent(counts: dict, /) -> str:
+    """The successful share of the qualifying assets, rounded down so that only full coverage reads 100%."""
+    tenths = counts["successful"] * 1000 // counts["qualifying"] if counts["qualifying"] else 0
+    return f"{tenths / 10}%"
+
+
+@beartype.beartype
+def _coverage_table(coverage: dict, /) -> str:
+    """One row per Dandiset of :meth:`PipelineQueue.summarize_job_coverage`, then their total."""
+    headers = ["Dandiset", "qualifying", "successful", "percent", *coverage["params"]]
+    rows = [
+        [
+            counts["dandiset_id"],
+            counts["qualifying"],
+            counts["successful"],
+            _format_percent(counts),
+            *(counts["successful_by_params"][params_key] for params_key in coverage["params"]),
+        ]
+        for counts in [*coverage["dandisets"], {**coverage["total"], "dandiset_id": "Total"}]
+    ]
+    column_alignments = ("left", *("right" for _ in headers[1:]))
+    table = tabulate2.tabulate(rows, headers=headers, tablefmt="github", colalign=column_alignments)
+    return table
 
 
 # dandicompute jobs refresh [OPTIONS]

@@ -50,6 +50,7 @@ from ._job_capsule import (
     _parse_timestamp,
     _path_field_name,
 )
+from ._job_coverage import _count_job_coverage, _group_content_ids_by_dandiset
 from ._queue_utils import (
     _capsule_log_paths,
     _CapsuleProvenanceCache,
@@ -1010,9 +1011,9 @@ class PipelineQueue:
         return latest_version
 
     @classmethod
-    def _qualifying_content_ids(cls, pipeline: str, /) -> list[str]:
+    def _unordered_qualifying_content_ids(cls, pipeline: str, /) -> list[str]:
         """
-        Content IDs qualifying for *pipeline*, ordered so a limit samples Dandisets uniformly.
+        Content IDs qualifying for *pipeline*, in no particular order.
 
         Assets used in a Dandiset the pipeline's ``excluded_dandisets`` lists are left out.
         """
@@ -1022,6 +1023,12 @@ class PipelineQueue:
             content_ids=queue_class._fetch_qualifying_content_ids(),
             excluded_dandiset_ids=pipeline_data.get("excluded_dandisets", {}).keys(),
         )
+        return content_ids
+
+    @classmethod
+    def _qualifying_content_ids(cls, pipeline: str, /) -> list[str]:
+        """The :meth:`_unordered_qualifying_content_ids`, ordered so a limit samples Dandisets uniformly."""
+        content_ids = cls._unordered_qualifying_content_ids(pipeline)
         ordered_content_ids = _order_content_ids_for_uniform_dandiset_sampling(content_ids=content_ids)
         return ordered_content_ids
 
@@ -1181,6 +1188,97 @@ class PipelineQueue:
             labels.extend(pipeline_labels if allowance is None else pipeline_labels[:allowance])
         _log.info("Found %d job capsules to create", len(labels))
         return labels
+
+    @classmethod
+    def summarize_job_coverage(cls, pipeline: str = "aind+ephys", /) -> dict:
+        """
+        How many of the assets that qualify for *pipeline* it has processed, in total and per Dandiset.
+
+        An asset counts as processed when at least one of the pipeline's job capsules for it is
+        ``"successful"``, whatever version, parameters or config the capsule was formed with. An
+        asset with several such capsules counts once.
+
+        The counts per parameter set are narrower. They only cover capsules formed with the file
+        the parameter set's key points at now, so they start over when a release points the key at
+        a new file.
+
+        Assets in a Dandiset the pipeline's ``excluded_dandisets`` lists do not qualify. An asset
+        used in several Dandisets is counted under the one its capsules are formed for. A content
+        ID that maps to no Dandiset is left out, since no capsule can be formed for it.
+
+        It reads only public data from the network, so it needs no ``DANDI_API_KEY``.
+
+        Parameters
+        ----------
+        pipeline : str, optional
+            The pipeline name as it appears in the packaged pipeline configuration.
+
+        Returns
+        -------
+        dict
+            ``generated_at`` is when the figures were read (ISO 8601, UTC). ``pipeline`` and
+            ``params`` name the pipeline and its parameter sets. ``total`` holds the counts
+            ``qualifying``, ``successful`` and ``successful_by_params``, the last keyed by
+            parameter set. ``dandisets`` lists the same counts for every Dandiset with a
+            qualifying asset, each with its ``dandiset_id`` and sorted by it.
+
+        Raises
+        ------
+        ValueError
+            If *pipeline* is not configured.
+        RuntimeError
+            If one of the inputs cannot be read. That includes finding no job capsules at all.
+        """
+        pipelines = _load_pipeline_config().get("pipelines", {})
+        params_keys = cls._params_keys_to_create(pipelines=pipelines, only_pipeline=pipeline, only_params_key=None)[
+            pipeline
+        ]
+
+        content_ids_by_dandiset = _group_content_ids_by_dandiset(
+            content_ids=cls._unordered_qualifying_content_ids(pipeline),
+            content_id_to_dandiset_path=_load_content_id_to_usage_dandiset_path(),
+        )
+
+        state = cls.from_dandi()
+        # A failed read of assets.jsonld is only logged, and looks like a Dandiset without capsules.
+        if not state.entries:
+            message = f"No job capsules could be read from {_JOB_CAPSULES_DANDISET_ID}, so the coverage is unknown."
+            raise RuntimeError(message)
+
+        successful_content_ids_by_params_id: dict[str, set[str]] = collections.defaultdict(set)
+        for entry in state.successful:
+            if entry.job.pipeline == pipeline and entry.content_id:
+                successful_content_ids_by_params_id[entry.job.params].add(entry.content_id)
+        successful_content_ids = set().union(*successful_content_ids_by_params_id.values())
+        successful_content_ids_by_params = {
+            params_key: successful_content_ids_by_params_id.get(
+                cls.resolve_params_key_to_id(pipeline=pipeline, params_key=params_key), set()
+            )
+            for params_key in params_keys
+        }
+
+        coverage = {
+            "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "pipeline": pipeline,
+            "params": params_keys,
+            "total": _count_job_coverage(
+                qualifying_content_ids=set().union(*content_ids_by_dandiset.values()),
+                successful_content_ids=successful_content_ids,
+                successful_content_ids_by_params=successful_content_ids_by_params,
+            ),
+            "dandisets": [
+                {
+                    "dandiset_id": dandiset_id,
+                    **_count_job_coverage(
+                        qualifying_content_ids=content_ids,
+                        successful_content_ids=successful_content_ids,
+                        successful_content_ids_by_params=successful_content_ids_by_params,
+                    ),
+                }
+                for dandiset_id, content_ids in content_ids_by_dandiset.items()
+            ],
+        }
+        return coverage
 
     @classmethod
     def create_job_capsules(
