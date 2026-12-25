@@ -5,6 +5,7 @@ from unittest import mock
 
 import pytest
 from click.testing import CliRunner
+from testing_utilities import InMemoryArchive, job_capsule_files
 
 from dandi_compute_code._cli import _dandicompute_group
 from dandi_compute_code.queue import JobCapsule, JobInfo, PipelineQueue
@@ -253,17 +254,20 @@ def test_cli_delete_takes_a_list_of_jobs_and_reports_the_missing_ones() -> None:
 def test_cli_delete_refuses_a_job_that_is_not_pending() -> None:
     """A failed capsule is refused as a usage error, before anything is deleted."""
     runner = CliRunner()
+    archive = InMemoryArchive(
+        dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID, paths=job_capsule_files(entry=_ENTRY, with_logs=True)
+    )
 
     with (
         mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key"}),
         mock.patch(f"{_GROUP}.PipelineQueue.from_dandi", return_value=PipelineQueue(entries=[_ENTRY])),
-        mock.patch("subprocess.run") as mock_run,
+        mock.patch("dandi_compute_code.queue._pipeline_queue.DandiArchiveClient", return_value=archive),
     ):
         result = runner.invoke(_dandicompute_group, ["archive", "delete", "--job", "240101aa000c"])
 
     assert result.exit_code == 2
     assert "job-240101aa000c (failed)" in result.output
-    mock_run.assert_not_called()
+    assert archive.deletions == []
 
 
 @pytest.mark.ai_generated

@@ -27,7 +27,6 @@ import logging
 import os
 import pathlib
 import random
-import subprocess
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -50,6 +49,7 @@ from ._job_capsule import (
     _parse_timestamp,
     _path_field_name,
 )
+from ._live_capsule import _LiveCapsule, _read_live_capsule
 from ._queue_utils import (
     _capsule_log_paths,
     _CapsuleProvenanceCache,
@@ -69,7 +69,7 @@ from ._queue_utils import (
 from ._tsv_sidecar import _tsv_sidecar_string
 from .._base_directory import _DEFAULT_BASE_DIRECTORY
 from ..aind_ephys_pipeline import UnmappedContentIDError
-from ..dandiset import move_job_capsule, write_dandiset_file
+from ..dandiset import DandiArchiveClient, move_job_capsule, write_dandiset_file
 from ..dandiset._globals import (
     _FAILED_RUNS_ARCHIVE_DANDISET_ID,
     _JOB_CAPSULES_DANDISET_ID,
@@ -540,20 +540,28 @@ class PipelineQueue:
             uploaded_relative_paths.append(str(table_relative_path))
         return uploaded_relative_paths
 
-    def clean_unsubmitted_capsules(self, *, dandiset_id: str = _JOB_CAPSULES_DANDISET_ID) -> list[str]:
+    def clean_unsubmitted_capsules(
+        self, *, dandiset_id: str = _JOB_CAPSULES_DANDISET_ID, client: DandiArchiveClient | None = None
+    ) -> list[str]:
         """
         Delete every queued (unsubmitted) job capsule from a Dandiset on the archive.
 
-        A capsule is *queued* when its entry's status is ``"pending"`` and its ``code/``
-        directory carries no submitted marker (``submitted`` or ``submitted_date-*``). Each
-        capsule is resolved against *dandiset_id*'s remote ``assets.jsonld`` and deleted by
-        URL via ``dandi delete``, so no local Dandiset clone is involved.
+        A capsule is *queued* when its entry's status is ``"pending"`` and the live archive
+        still shows no submitted marker, logs or outputs for it. Each capsule is read from the
+        live API right before it is deleted, since the queue is built from ``assets.jsonld``,
+        which can lag the archive by hours. One that was claimed since is logged and left alone.
+        Exactly the assets that were read are deleted, by asset ID.
+
+        An entry whose status is ``"unknown"`` goes through the same check. That is what a queued
+        capsule becomes when an earlier deletion failed after removing its ``code/`` directory.
 
         Parameters
         ----------
         dandiset_id : str, optional
             The Dandiset the capsules are deleted from. Defaults to the job
             capsules Dandiset.
+        client : DandiArchiveClient, optional
+            The API client. Defaults to one for the DANDI Archive authenticated with ``DANDI_API_KEY``.
 
         Returns
         -------
@@ -563,35 +571,29 @@ class PipelineQueue:
         Raises
         ------
         RuntimeError
-            If ``DANDI_API_KEY`` is not set or is blank.
-        subprocess.CalledProcessError
-            If ``dandi delete`` fails.
+            If *client* is not given and ``DANDI_API_KEY`` is not set or is blank. Also if the
+            archive did not delete every asset of a capsule. Capsules deleted before the failure
+            stay deleted.
+        requests.RequestException
+            If a capsule could not be read from the live API. Capsules deleted before the failure
+            stay deleted.
         """
-        if not os.environ.get("DANDI_API_KEY", "").strip():
+        if client is None and not os.environ.get("DANDI_API_KEY", "").strip():
             message = "`DANDI_API_KEY` environment variable is not set or is blank."
             raise RuntimeError(message)
 
-        asset_paths = set(load_assets_jsonld_metadata(dandiset_id=dandiset_id).path_to_asset_metadata)
+        client = client if client is not None else DandiArchiveClient()
+
         removed: list[str] = []
-        for entry in self.with_status("pending"):
-            capsule_path = entry.resolve_capsule_path(asset_paths)
-            capsule_asset_paths = [path for path in asset_paths if path.startswith(f"{capsule_path}/")]
-            if not capsule_asset_paths:
+        for entry in self.with_status("pending") + self.with_status("unknown"):
+            live_capsule = _read_live_capsule(entry=entry, dandiset_id=dandiset_id, client=client)
+            if not live_capsule.asset_ids:
                 continue
-
-            submitted_marker_prefixes = (f"{capsule_path}/code/submitted", f"{capsule_path}/code/submitted_date-")
-            if any(
-                path == submitted_marker_prefixes[0] or path.startswith(submitted_marker_prefixes[1])
-                for path in capsule_asset_paths
-            ):
+            if not live_capsule.is_pending:
+                _log.info("Keeping %s, which is no longer pending on the archive", live_capsule.capsule_path)
                 continue
-
-            subprocess.run(
-                ["dandi", "delete", f"dandi://dandi/{dandiset_id}/{capsule_path}/"],
-                input=b"y\n",
-                check=True,
-            )
-            removed.append(capsule_path)
+            live_capsule.delete(client)
+            removed.append(live_capsule.capsule_path)
 
         return removed
 
@@ -604,6 +606,7 @@ class PipelineQueue:
         dandiset_id: str = _FAILED_RUNS_ARCHIVE_DANDISET_ID,
         allow_any_status: bool = False,
         dry_run: bool = False,
+        client: DandiArchiveClient | None = None,
     ) -> dict[str, JobCapsule]:
         """
         Delete the named job capsules, or every capsule of one pipeline's version, from a Dandiset on the archive.
@@ -613,15 +616,19 @@ class PipelineQueue:
         every pipeline that happens to share it.
 
         Capsules named by *job_ids* must be ``pending``, meaning they were never claimed and hold no
-        logs or outputs. If any of them has another status, nothing is deleted. Pass
+        logs or outputs. If any of them has another status, nothing is deleted. The live archive must
+        agree, since the queue is built from ``assets.jsonld``, which can lag it by hours. Pass
         *allow_any_status* to delete them anyway. A job ID the Dandiset does not hold is skipped, so
-        a list can be given again after a partial failure.
+        a list can be given again after a partial failure. A capsule that was left half deleted may
+        by then have the status ``unknown``, and need *allow_any_status*.
 
         An entry matches *version* when its recorded version is *version*, with or without a
         leading ``v``. A *version* without build metadata also matches its builds, so ``v1.4.0``
-        selects ``v1.4.0+b268fd2`` as well. Each matching capsule is resolved against
-        *dandiset_id*'s remote ``assets.jsonld`` and deleted by URL via ``dandi delete``, so no
-        local Dandiset clone is involved. Capsules with no assets left on the archive are skipped.
+        selects ``v1.4.0+b268fd2`` as well.
+
+        Every selected capsule is read from the live API before any is deleted. Exactly the assets
+        that were read are then deleted, by asset ID. Capsules with no assets left on the archive
+        are skipped.
 
         Parameters
         ----------
@@ -642,6 +649,8 @@ class PipelineQueue:
             effect with *version*, which always selects every status.
         dry_run : bool, optional
             When ``True``, return the capsules that would be deleted without deleting them.
+        client : DandiArchiveClient, optional
+            The API client. Defaults to one for the DANDI Archive authenticated with ``DANDI_API_KEY``.
 
         Returns
         -------
@@ -654,11 +663,14 @@ class PipelineQueue:
         ValueError
             If neither or both of *job_ids* and *version* are given, if *version* is given
             without *pipeline* or *pipeline* without *version*, or if any of them is blank. Also if
-            a capsule named by *job_ids* is not pending and *allow_any_status* is ``False``.
+            a capsule named by *job_ids* is not pending, in the queue or on the live archive, and
+            *allow_any_status* is ``False``.
         RuntimeError
-            If ``DANDI_API_KEY`` is not set or is blank and *dry_run* is ``False``.
-        subprocess.CalledProcessError
-            If ``dandi delete`` fails. Capsules deleted before the failure stay deleted.
+            If ``DANDI_API_KEY`` is not set or is blank, *client* is not given and *dry_run* is
+            ``False``. Also if the archive did not delete every asset of a capsule. Capsules
+            deleted before the failure stay deleted.
+        requests.RequestException
+            If a capsule could not be read from the live API. Nothing is deleted then.
         """
         if (job_ids is None) == (version is None):
             message = "Give either `job_ids`, or `version` together with `pipeline`."
@@ -679,7 +691,7 @@ class PipelineQueue:
         if pipeline is not None and not pipeline.strip():
             message = "`pipeline` must not be blank."
             raise ValueError(message)
-        if not dry_run and not os.environ.get("DANDI_API_KEY", "").strip():
+        if client is None and not dry_run and not os.environ.get("DANDI_API_KEY", "").strip():
             message = "`DANDI_API_KEY` environment variable is not set or is blank."
             raise RuntimeError(message)
 
@@ -699,24 +711,30 @@ class PipelineQueue:
             if refused:
                 message = f"Nothing was deleted, because these job capsules are not pending: {', '.join(refused)}."
                 raise ValueError(message)
-        deleted: dict[str, JobCapsule] = {}
-        if not entries:
-            return deleted
+        client = client if client is not None else DandiArchiveClient()
 
-        asset_paths = set(load_assets_jsonld_metadata(dandiset_id=dandiset_id).path_to_asset_metadata)
+        live_capsules: dict[str, _LiveCapsule] = {}
         for entry in entries:
-            capsule_path = entry.resolve_capsule_path(asset_paths)
-            if not any(path.startswith(f"{capsule_path}/") for path in asset_paths):
-                continue
-
-            if not dry_run:
-                subprocess.run(
-                    ["dandi", "delete", f"dandi://dandi/{dandiset_id}/{capsule_path}/"],
-                    input=b"y\n",
-                    check=True,
+            live_capsule = _read_live_capsule(entry=entry, dandiset_id=dandiset_id, client=client)
+            if live_capsule.asset_ids:
+                live_capsules[live_capsule.capsule_path] = live_capsule
+        if requested_job_ids is not None and not allow_any_status:
+            claimed = [
+                f"{live_capsule.entry.job.job_id} ({live_capsule.status})"
+                for live_capsule in live_capsules.values()
+                if not live_capsule.is_pending
+            ]
+            if claimed:
+                message = (
+                    "Nothing was deleted, because these job capsules are not pending on the live archive any more: "
+                    f"{', '.join(claimed)}."
                 )
-            deleted[capsule_path] = entry
+                raise ValueError(message)
+        if not dry_run:
+            for live_capsule in live_capsules.values():
+                live_capsule.delete(client)
 
+        deleted = {capsule_path: live_capsule.entry for capsule_path, live_capsule in live_capsules.items()}
         return deleted
 
     def archive_capsules(
