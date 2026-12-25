@@ -55,7 +55,7 @@ dandicompute prepare aind --dandiset 000409 --dandipath sub-mouse01/sub-mouse01_
 dandicompute prepare aind --id <content id> --version v1.2.4 --params no-motion --config default --submit
 ```
 
-Without `--submit`, the next `dandicompute jobs dispatch` runs the capsule.
+Without `--submit`, the capsule waits for a later `dandicompute jobs dispatch`. To run it at once, call `submit_job(pathlib.Path("<path of submit.sh>"))` from `dandi_compute_code.aind_ephys_pipeline`. Do not run `sbatch` on the script yourself. That leaves no submitted marker, so a later dispatch would run the capsule a second time.
 
 If a capsule already exists for that asset, parameter set, config and pipeline version, nothing is formed and the command says so. A capsule is never formed twice. Forming test capsules for the example asset, across every configured pipeline and parameter set, is one flag:
 

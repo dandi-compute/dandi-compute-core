@@ -299,7 +299,7 @@ def _prepare_aind_command(
 
     _styled_echo(
         text=f"\n\nThe job capsule is pending in Dandiset {_JOB_CAPSULES_DANDISET_ID}. "
-        "The next `dandicompute jobs dispatch` runs it.\n\n"
+        "A later `dandicompute jobs dispatch` runs it.\n\n"
         f"Script prepared at: {script_file_path}\n\n",
         color="yellow",
     )
