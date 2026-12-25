@@ -2,7 +2,9 @@
 A small client for the live DANDI Archive REST API.
 
 ``archive copy`` and ``archive prune`` read the current state of both Dandisets from here,
-never from ``assets.jsonld``, which can lag the archive by hours.
+never from ``assets.jsonld``, which can lag the archive by hours. ``archive delete`` and
+``clean --unsubmitted`` find their capsules in ``assets.jsonld``, then read each one again from
+here and delete what was read.
 """
 
 import os

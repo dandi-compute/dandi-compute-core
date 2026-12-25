@@ -552,6 +552,9 @@ class PipelineQueue:
         which can lag the archive by hours. One that was claimed since is logged and left alone.
         Exactly the assets that were read are deleted, by asset ID.
 
+        An entry whose status is ``"unknown"`` goes through the same check. That is what a queued
+        capsule becomes when an earlier deletion failed after removing its ``code/`` directory.
+
         Parameters
         ----------
         dandiset_id : str, optional
@@ -568,24 +571,28 @@ class PipelineQueue:
         Raises
         ------
         RuntimeError
-            If ``DANDI_API_KEY`` is not set or is blank, or if the archive did not delete every
-            asset of a capsule. Capsules deleted before the failure stay deleted.
+            If *client* is not given and ``DANDI_API_KEY`` is not set or is blank. Also if the
+            archive did not delete every asset of a capsule. Capsules deleted before the failure
+            stay deleted.
+        requests.RequestException
+            If a capsule could not be read from the live API. Capsules deleted before the failure
+            stay deleted.
         """
-        if not os.environ.get("DANDI_API_KEY", "").strip():
+        if client is None and not os.environ.get("DANDI_API_KEY", "").strip():
             message = "`DANDI_API_KEY` environment variable is not set or is blank."
             raise RuntimeError(message)
 
         client = client if client is not None else DandiArchiveClient()
 
         removed: list[str] = []
-        for entry in self.with_status("pending"):
+        for entry in self.with_status("pending") + self.with_status("unknown"):
             live_capsule = _read_live_capsule(entry=entry, dandiset_id=dandiset_id, client=client)
             if not live_capsule.asset_ids:
                 continue
             if not live_capsule.is_pending:
                 _log.info("Keeping %s, which is no longer pending on the archive", live_capsule.capsule_path)
                 continue
-            live_capsule.delete(client=client)
+            live_capsule.delete(client)
             removed.append(live_capsule.capsule_path)
 
         return removed
@@ -612,7 +619,8 @@ class PipelineQueue:
         logs or outputs. If any of them has another status, nothing is deleted. The live archive must
         agree, since the queue is built from ``assets.jsonld``, which can lag it by hours. Pass
         *allow_any_status* to delete them anyway. A job ID the Dandiset does not hold is skipped, so
-        a list can be given again after a partial failure.
+        a list can be given again after a partial failure. A capsule that was left half deleted may
+        by then have the status ``unknown``, and need *allow_any_status*.
 
         An entry matches *version* when its recorded version is *version*, with or without a
         leading ``v``. A *version* without build metadata also matches its builds, so ``v1.4.0``
@@ -658,9 +666,11 @@ class PipelineQueue:
             a capsule named by *job_ids* is not pending, in the queue or on the live archive, and
             *allow_any_status* is ``False``.
         RuntimeError
-            If ``DANDI_API_KEY`` is not set or is blank and *dry_run* is ``False``. Also if the
-            archive did not delete every asset of a capsule. Capsules deleted before the failure
-            stay deleted.
+            If ``DANDI_API_KEY`` is not set or is blank, *client* is not given and *dry_run* is
+            ``False``. Also if the archive did not delete every asset of a capsule. Capsules
+            deleted before the failure stay deleted.
+        requests.RequestException
+            If a capsule could not be read from the live API. Nothing is deleted then.
         """
         if (job_ids is None) == (version is None):
             message = "Give either `job_ids`, or `version` together with `pipeline`."
@@ -681,7 +691,7 @@ class PipelineQueue:
         if pipeline is not None and not pipeline.strip():
             message = "`pipeline` must not be blank."
             raise ValueError(message)
-        if not dry_run and not os.environ.get("DANDI_API_KEY", "").strip():
+        if client is None and not dry_run and not os.environ.get("DANDI_API_KEY", "").strip():
             message = "`DANDI_API_KEY` environment variable is not set or is blank."
             raise RuntimeError(message)
 
@@ -710,7 +720,9 @@ class PipelineQueue:
                 live_capsules[live_capsule.capsule_path] = live_capsule
         if requested_job_ids is not None and not allow_any_status:
             claimed = [
-                live_capsule.entry.job.job_id for live_capsule in live_capsules.values() if not live_capsule.is_pending
+                f"{live_capsule.entry.job.job_id} ({live_capsule.status})"
+                for live_capsule in live_capsules.values()
+                if not live_capsule.is_pending
             ]
             if claimed:
                 message = (
@@ -720,7 +732,7 @@ class PipelineQueue:
                 raise ValueError(message)
         if not dry_run:
             for live_capsule in live_capsules.values():
-                live_capsule.delete(client=client)
+                live_capsule.delete(client)
 
         deleted = {capsule_path: live_capsule.entry for capsule_path, live_capsule in live_capsules.items()}
         return deleted

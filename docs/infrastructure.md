@@ -88,7 +88,7 @@ Because the AIND submission script checks out a tag in the shared `aind-ephys-pi
 | Environment modules | `/etc/profile.d/modules.sh` | Loading `apptainer` in every submission script, and `miniforge` in AIND ones |
 | Conda environment `name-nextflow_version-25+10+4_python-3+13_environment` | `/orcd/data/dandi/001/environments/` | Nextflow 25.10.4, Python 3.13 and the DANDI CLI for AIND capsules. The Update codebase workflow of dandi-compute-runner provisions it and installs the `nf-schema` plugin. Python is pinned because the DANDI CLI's compiled dependencies have no wheels for Python 3.15. Capsules formed before it keep the environment their `submit.sh` names. |
 | Apptainer | module | Running every pipeline container |
-| DANDI CLI | the environment running `dandicompute`, the AIND Nextflow environment and the LFP image | Every download, upload and delete against the archive. AIND capsules upgrade it with `pip install -U dandi` before uploading. |
+| DANDI CLI | the environment running `dandicompute`, the AIND Nextflow environment and the LFP image | Downloads from the archive, uploads to it, and the delete at the end of `archive add`. AIND capsules upgrade it with `pip install -U dandi` before uploading. |
 | `sbatch`, `squeue` | SLURM | Submitting arrays, detecting live dispatchers |
 
 The AIND ephys pipeline also needs `NUMBA_CACHE_DIR` to be set in `~/.bashrc` to the shared `work/` directory, which holds each capsule's own Nextflow work directory. Its Nextflow config passes `FIGPACK_API_KEY`, `FIGPACK_UPLOAD`, `FIGPACK_BUCKET`, `NUMBA_CACHE_DIR`, `HDF5_USE_FILE_LOCKING` and `HF_HOME` through to the containers when they are set. The visualization step publishes its interactive views through [Figpack](https://figpack.org/) and skips itself when `FIGPACK_API_KEY` is not set. The quality control figures do not need it. Configs before revision 10 passed `KACHERY_ZONE` and `KACHERY_API_KEY` instead, which only releases before 1.4.1 read.
@@ -214,7 +214,7 @@ Up to v1.4.1, an AIND capsule passes the blob to the job dispatch step as `--nwb
 
 | Service | Address | Used for |
 |---|---|---|
-| DANDI Archive API | `dandiarchive.org` | Uploading, downloading, deleting and moving capsules, through the DANDI CLI and its Python client. `archive copy` and `archive prune` call its REST API directly. |
+| DANDI Archive API | `dandiarchive.org` | Uploading, downloading and moving capsules, through the DANDI CLI and its Python client. `archive copy`, `archive prune`, `archive delete` and `clean --unsubmitted` call its REST API directly. |
 | DANDI S3 bucket | `dandiarchive.s3.amazonaws.com/dandisets/{id}/draft/assets.jsonld` | The full asset listing of a Dandiset, read by every queue command |
 | `dandi-cache/qualifying-aind-content-ids` | GitHub raw, `qualifying_aind_content_ids.jsonl.gz` | Which assets qualify for `aind+ephys` |
 | `dandi-cache/qualifying-lfp-content-ids` | GitHub raw, `qualifying_lfp_content_ids.jsonl.gz` | Which assets qualify for `lfp`. A looser superset of the AIND list. |

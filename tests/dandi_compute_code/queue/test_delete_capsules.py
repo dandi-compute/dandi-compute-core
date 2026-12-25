@@ -144,6 +144,17 @@ def test_delete_capsules_raises_without_dandi_api_key() -> None:
 
 
 @pytest.mark.ai_generated
+def test_delete_capsules_needs_no_dandi_api_key_with_a_client(example_pipeline_queue: PipelineQueue) -> None:
+    """A client that is passed in brings its own token, so DANDI_API_KEY is not asked for."""
+    archive = _archive_of(example_pipeline_queue, _SOLE_AIND_PATH)
+
+    with mock.patch.dict(os.environ, {}, clear=True):
+        example_pipeline_queue.delete_capsules(version="v1.1.1+b268fd2", pipeline="aind+ephys", client=archive)
+
+    assert archive.asset_ids == {}
+
+
+@pytest.mark.ai_generated
 @pytest.mark.parametrize("job_id", ["job-240101aa000c", "240101aa000c", " 240101aa000c "])
 def test_delete_capsules_deletes_one_job_by_id(
     job_id: str, example_pipeline_queue: PipelineQueue, dandi_api_key: None
@@ -265,15 +276,19 @@ def test_delete_capsules_deletes_nothing_when_a_job_is_not_pending(
 @pytest.mark.ai_generated
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize(
-    "capsule_kwargs",
+    ("capsule_kwargs", "live_status"),
     [
-        pytest.param({"submitted": True}, id="submitted-marker"),
-        pytest.param({"with_logs": True}, id="logs"),
-        pytest.param({"with_output": True}, id="output"),
+        pytest.param({"submitted": True}, "stalled", id="submitted-marker"),
+        pytest.param({"with_logs": True}, "failed", id="logs"),
+        pytest.param({"with_output": True}, "successful", id="output"),
     ],
 )
 def test_delete_capsules_deletes_nothing_when_a_job_was_claimed_after_the_queue_was_read(
-    example_pipeline_queue: PipelineQueue, dandi_api_key: None, capsule_kwargs: dict[str, bool], dry_run: bool
+    example_pipeline_queue: PipelineQueue,
+    dandi_api_key: None,
+    capsule_kwargs: dict[str, bool],
+    live_status: str,
+    dry_run: bool,
 ) -> None:
     """One capsule the live archive shows as claimed refuses the whole list, though the queue calls it pending."""
     queue = _queue_with_statuses(example_pipeline_queue, {_SOLE_AIND_PATH: "pending", _SOURCEDATA_AIND_PATH: "pending"})
@@ -286,7 +301,7 @@ def test_delete_capsules_deletes_nothing_when_a_job_was_claimed_after_the_queue_
             job_ids=[pending_entry.job.job_id, claimed_entry.job.job_id], dry_run=dry_run, client=archive
         )
 
-    assert claimed_entry.job.job_id in str(error.value)
+    assert f"{claimed_entry.job.job_id} ({live_status})" in str(error.value)
     assert pending_entry.job.job_id not in str(error.value)
     assert archive.deletions == []
 
