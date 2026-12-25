@@ -1190,7 +1190,7 @@ class PipelineQueue:
         return labels
 
     @classmethod
-    def summarize_job_coverage(cls, *, pipeline: str = "aind+ephys") -> dict:
+    def summarize_job_coverage(cls, pipeline: str = "aind+ephys", /) -> dict:
         """
         How many of the assets that qualify for *pipeline* it has processed, in total and per Dandiset.
 
@@ -1226,6 +1226,8 @@ class PipelineQueue:
         ------
         ValueError
             If *pipeline* is not configured.
+        RuntimeError
+            If one of the inputs cannot be read. That includes finding no job capsules at all.
         """
         pipelines = _load_pipeline_config().get("pipelines", {})
         params_keys = cls._params_keys_to_create(pipelines=pipelines, only_pipeline=pipeline, only_params_key=None)[
@@ -1237,8 +1239,14 @@ class PipelineQueue:
             content_id_to_dandiset_path=_load_content_id_to_usage_dandiset_path(),
         )
 
+        state = cls.from_dandi()
+        # A failed read of assets.jsonld is only logged, and looks like a Dandiset without capsules.
+        if not state.entries:
+            message = f"No job capsules could be read from {_JOB_CAPSULES_DANDISET_ID}, so the coverage is unknown."
+            raise RuntimeError(message)
+
         successful_content_ids_by_params_id: dict[str, set[str]] = collections.defaultdict(set)
-        for entry in cls.from_dandi().successful:
+        for entry in state.successful:
             if entry.job.pipeline == pipeline and entry.content_id:
                 successful_content_ids_by_params_id[entry.job.params].add(entry.content_id)
         successful_content_ids = set().union(*successful_content_ids_by_params_id.values())

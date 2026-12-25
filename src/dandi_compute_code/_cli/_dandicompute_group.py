@@ -547,8 +547,8 @@ def _jobs_coverage_command(
     An asset counts as successful when any job capsule of the pipeline succeeded for it, whatever
     its version, parameters or config.
 
-    The column of each parameter set only counts capsules formed with the file that set points at
-    now. It starts over when a release points the set at a new file.
+    The column of each parameter set only counts capsules formed with the file the set's key points
+    at now. It starts over when a release points the key at a new file.
 
     Reads only public data, so it needs no DANDI_API_KEY, and uploads nothing.
     """
@@ -558,7 +558,7 @@ def _jobs_coverage_command(
         message = f"'{pipeline}' is not configured. Configured pipelines are: {', '.join(configured_pipelines)}."
         raise click.BadParameter(message, param_hint="'--pipeline'")
 
-    coverage = PipelineQueue.summarize_job_coverage(pipeline=pipeline)
+    coverage = PipelineQueue.summarize_job_coverage(pipeline)
     if output_file_path is not None:
         output_file_path.parent.mkdir(parents=True, exist_ok=True)
         output_file_path.write_text(json.dumps(coverage, indent=2) + "\n")

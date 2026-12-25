@@ -190,7 +190,11 @@ def test_excluded_dandisets_and_unmapped_content_ids_are_left_out(caplog: pytest
 @pytest.mark.ai_generated
 def test_an_asset_belongs_to_the_first_dandiset_listed_for_it() -> None:
     """An asset used in several Dandisets is counted once, where its capsules are formed."""
-    with _archive(qualifying=["asset-a"], usage={"asset-a": ["001374", "000409"]}):
+    with _archive(
+        qualifying=["asset-a"],
+        usage={"asset-a": ["001374", "000409"]},
+        capsules=[_capsule(content_id="asset-a")],
+    ):
         coverage = PipelineQueue.summarize_job_coverage()
 
     assert coverage["total"]["qualifying"] == 1
@@ -223,7 +227,7 @@ def test_reports_on_another_pipeline() -> None:
     with _archive(
         qualifying=["asset-a"], capsules=[_capsule(content_id="asset-a", pipeline="lfp", params=lfp_params, config="")]
     ):
-        coverage = PipelineQueue.summarize_job_coverage(pipeline="lfp")
+        coverage = PipelineQueue.summarize_job_coverage("lfp")
 
     assert coverage["pipeline"] == "lfp"
     assert coverage["params"] == ["default"]
@@ -234,7 +238,14 @@ def test_reports_on_another_pipeline() -> None:
 def test_unknown_pipeline_is_rejected() -> None:
     """An unconfigured pipeline name is an error that names the configured ones."""
     with _archive(qualifying=[]), pytest.raises(ValueError, match="Configured pipelines are: .*aind.ephys.*lfp"):
-        PipelineQueue.summarize_job_coverage(pipeline="nope")
+        PipelineQueue.summarize_job_coverage("nope")
+
+
+@pytest.mark.ai_generated
+def test_no_job_capsules_at_all_is_an_error() -> None:
+    """An empty queue means that 001697 could not be read, not that nothing has succeeded."""
+    with _archive(qualifying=["asset-a"], capsules=[]), pytest.raises(RuntimeError, match="the coverage is unknown"):
+        PipelineQueue.summarize_job_coverage()
 
 
 @pytest.mark.ai_generated
@@ -268,7 +279,7 @@ def test_cli_prints_the_total_and_a_row_per_dandiset() -> None:
 @pytest.mark.ai_generated
 def test_cli_prints_zeros_when_nothing_qualifies() -> None:
     """An empty qualifying list is reported as zeros rather than dividing by zero."""
-    with _archive(qualifying=[]):
+    with _archive(qualifying=[], capsules=[_capsule(content_id="asset-a")]):
         result = CliRunner().invoke(_dandicompute_group, ["jobs", "coverage"])
 
     assert result.exit_code == 0, result.output
@@ -297,8 +308,22 @@ def test_cli_writes_the_figures_as_json_even_when_silent(tmp_path: pathlib.Path)
 
     assert result.exit_code == 0, result.output
     assert result.output == ""
-    mock_summarize.assert_called_once_with(pipeline="lfp")
+    mock_summarize.assert_called_once_with("lfp")
     assert json.loads(output_file_path.read_text()) == coverage
+
+
+@pytest.mark.ai_generated
+def test_cli_keeps_the_last_figures_when_no_job_capsules_can_be_read(tmp_path: pathlib.Path) -> None:
+    """A failed read exits with an error, and leaves the file of an earlier run as it was."""
+    output_file_path = tmp_path / "coverage.json"
+    output_file_path.write_text("the last good figures")
+
+    with _archive(qualifying=["asset-a"], capsules=[]):
+        result = CliRunner().invoke(_dandicompute_group, ["jobs", "coverage", "--output", str(output_file_path)])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, RuntimeError)
+    assert output_file_path.read_text() == "the last good figures"
 
 
 @pytest.mark.ai_generated

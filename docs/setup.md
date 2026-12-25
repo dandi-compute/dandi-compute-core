@@ -102,7 +102,7 @@ dandicompute jobs coverage      # how many qualifying AIND assets are done, per 
 
 The first two upload into the Dandiset's `derivatives/` directory, so the state of the queue can be browsed from the archive without cluster access. `jobs refresh` reads only from DANDI and uploads only the tables whose content changed, so it can run anywhere with `DANDI_API_KEY`, and as often as needed. Their formats are in [Data model](data_model.md). Aggregate figures, such as the number of capsules, the bytes processed or the total compute time, are sums over the columns of `jobs.tsv`.
 
-`jobs coverage` only prints its figures, and uploads nothing. `--output` also writes them to a JSON file, and `--pipeline lfp` reports on the LFP pipeline. An asset counts as successful when any capsule of the pipeline succeeded for it, whatever its version, parameters or config. The column of each parameter set only counts capsules formed with the file that set points at now, so it starts over when a release points the set at a new file.
+`jobs coverage` prints its figures. It reads only public data, so it needs no `DANDI_API_KEY`, and it uploads nothing. `--output` also writes the figures to a [JSON file](data_model.md#coverage-report), and `--pipeline lfp` reports on the LFP pipeline. An asset counts as successful when any capsule of the pipeline succeeded for it, whatever its version, parameters or config. The column of each parameter set is narrower. It only counts capsules formed with the file the set's key points at now, so it starts over when a release points the key at a new file.
 
 ### Clear out failures
 
