@@ -208,5 +208,12 @@ if [ -f provenance.json ]; then mv provenance.json ../logs/; fi
 cd ..
 rm -rf "$RESULTS_PATH"  # Clean up intermediate values
 
+# A capsule whose outputs did not all reach the archive is not done, so it fails the job and stays
+# out of the done tracker. Its outputs are kept here to be uploaded by hand.
 dandi upload --validation skip  # Dandiset is valid if ignoring NWBI issues from copied files (BIDS part is valid)
+UPLOAD_EXIT_STATUS=$?
+if [ "$UPLOAD_EXIT_STATUS" -ne 0 ]; then
+    echo "=== The final upload exited with status $UPLOAD_EXIT_STATUS; the outputs are kept in $PWD ==="
+    exit "$UPLOAD_EXIT_STATUS"
+fi
 echo {{ temp_name | quote }} >> {{ done_tracker_file_path | quote }}
