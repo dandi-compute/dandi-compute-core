@@ -12,37 +12,37 @@
 # runs from the capsule's logs/ folder, and every file there is uploaded.
 ulimit -c 0
 
-NWB_FILE_PATH="{{ nwb_file_path }}"
-DATA_PATH="{{ data_path }}"
+NWB_FILE_PATH={{ nwb_file_path | quote }}
+DATA_PATH={{ data_path | quote }}
 
-RESULTS_PATH="{{ results_directory }}"
-WORKDIR="{{ work_directory }}"
-NXF_APPTAINER_CACHEDIR="{{ apptainer_cache_directory }}"
+RESULTS_PATH={{ results_directory | quote }}
+WORKDIR={{ work_directory | quote }}
+NXF_APPTAINER_CACHEDIR={{ apptainer_cache_directory | quote }}
 
 source /etc/profile.d/modules.sh
 module load miniforge
 module load apptainer
 
-conda activate {{ environment_directory }}
+conda activate {{ environment_directory | quote }}
 
 # Ensure the correct version of AIND pipeline is used
-git -C "{{ pipeline_repo_directory }}" checkout {{ pipeline_version }}
+git -C {{ pipeline_repo_directory | quote }} checkout {{ pipeline_version | quote }}
 
 # Need to ensure latest DANDI-CLI version is always used, otherwise upload of logs may not be possible at the end
 pip install -U dandi
 
 # Run nextflow from a unique per-job directory so each job gets its own
 # isolated .nextflow/ (history + cache) and they don't fight over file locks.
-RUNDIR="{{ log_directory }}"
+RUNDIR={{ log_directory | quote }}
 cd "$RUNDIR"
 {% if uses_nwb_input_folder %}
 # From release 1.5.0 the pipeline checks the job dispatch arguments against its parameters schema,
 # which has no `--nwb-files`. Instead it reads the one `.nwb` file in its input folder, so the blob,
 # which has no suffix, is linked into one. The containers reach the blob through the config's bind of
 # its partition. The link is made once, so a requeued run resumes on an unchanged input.
-if [ ! -L "$DATA_PATH/{{ nwb_link_name }}" ]; then
+if [ ! -L "$DATA_PATH"/{{ nwb_link_name | quote }} ]; then
     mkdir -p "$DATA_PATH"
-    ln -s "$NWB_FILE_PATH" "$DATA_PATH/{{ nwb_link_name }}"
+    ln -s "$NWB_FILE_PATH" "$DATA_PATH"/{{ nwb_link_name | quote }}
 fi
 {% endif %}
 # The steps Nextflow submits queue and run inside this job's time limit. When the limit is
@@ -140,12 +140,12 @@ trap on_stop TERM
 # The pipeline and its config are written for the first Nextflow syntax parser, which the
 # releases from 26.04 replace by default with a stricter one.
 DATA_PATH="$DATA_PATH" RESULTS_PATH="$RESULTS_PATH" NXF_APPTAINER_CACHEDIR="$NXF_APPTAINER_CACHEDIR" NXF_SYNTAX_PARSER=v1 nextflow \
-    -C "{{ config_file_path }}" \
-    -log "{{ log_directory }}/nextflow.log" \
-    run "{{ pipeline_file_path }}" \
+    -C {{ config_file_path | quote }} \
+    -log {{ log_directory | quote }}/nextflow.log \
+    run {{ pipeline_file_path | quote }} \
     -resume \
     -work-dir "$WORKDIR" \
-    --params_file "{{ params_file_path }}"{% if not uses_nwb_input_folder %} \
+    --params_file {{ params_file_path | quote }}{% if not uses_nwb_input_folder %} \
     --job_dispatch_args "--nwb-files $NWB_FILE_PATH"{% endif %} &
 NEXTFLOW_PID=$!
 wait "$NEXTFLOW_PID"
@@ -186,7 +186,7 @@ move_output() {
     fi
 }
 
-cd $RESULTS_PATH
+cd "$RESULTS_PATH"
 move_output nwb ../derivatives
 move_output postprocessed ../derivatives
 # The trees are kept whole, since recordings with several probes or shanks reuse file names
@@ -206,7 +206,7 @@ mv nextflow/* ../logs/
 # From release 1.5.0: the step commits, container tag and effective parameters of this run
 if [ -f provenance.json ]; then mv provenance.json ../logs/; fi
 cd ..
-rm -rf $RESULTS_PATH  # Clean up intermediate values
+rm -rf "$RESULTS_PATH"  # Clean up intermediate values
 
 dandi upload --validation skip  # Dandiset is valid if ignoring NWBI issues from copied files (BIDS part is valid)
-echo "{{ temp_name }}" >> {{ done_tracker_file_path }}
+echo {{ temp_name | quote }} >> {{ done_tracker_file_path | quote }}

@@ -762,7 +762,7 @@ def test_prepare_aind_ephys_job_runs_the_entry_point_its_release_ships(
     expected_run_path = fake_base_directory.absolute() / "aind-ephys-pipeline" / "pipeline" / expected_file_name
     assert sorted(path.name for path in code_directory.glob("*.nf")) == [expected_file_name]
     assert (code_directory / expected_file_name).read_text() == release_files[f"pipeline/{expected_file_name}"]
-    assert f'run "{expected_run_path}"' in script_path.read_text()
+    assert f"run {expected_run_path} " in script_path.read_text()
     assert f"{pipeline_version}:pipeline/{expected_file_name}" in shown
 
 
@@ -823,8 +823,8 @@ def test_prepare_aind_ephys_job_gives_each_job_its_own_nextflow_work_directory(
 
     job_id = script_path.parent.parent.name
     script = script_path.read_text()
-    assert f'WORKDIR="{fake_base_directory / "work" / job_id}"' in script
-    assert f'NXF_APPTAINER_CACHEDIR="{fake_base_directory / "work" / "apptainer_cache"}"' in script
+    assert f"WORKDIR={fake_base_directory / 'work' / job_id}\n" in script
+    assert f"NXF_APPTAINER_CACHEDIR={fake_base_directory / 'work' / 'apptainer_cache'}\n" in script
 
 
 @pytest.mark.ai_generated
@@ -854,4 +854,4 @@ def test_prepare_aind_ephys_job_points_at_the_partition_the_backup_mirrors_the_b
     expected_blob_path = (
         f"/orcd/data/dandi/{expected_partition}/s3dandiarchive/blobs/{content_id[0:3]}/{content_id[3:6]}/{content_id}"
     )
-    assert f'NWB_FILE_PATH="{expected_blob_path}"' in script_path.read_text()
+    assert f"NWB_FILE_PATH={expected_blob_path}\n" in script_path.read_text()
