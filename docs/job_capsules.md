@@ -197,3 +197,4 @@ The submission script refers to the preparation tree by absolute path. That tree
 - New capsules always target the latest version available on the machine. For `aind+ephys` that is the highest `vX.Y.Z` tag in the local pipeline checkout. For `lfp` it is this package's own version, which also picks the container tag.
 - An AIND parameter file declares the pipeline version it was written for. Preparation refuses a requested version in a different major series, or one older than the file's.
 - An asset whose content ID is missing from the `content-id-to-usage-dandiset-path` cache is skipped with a warning. When a content ID is used at several paths, the first one listed is used.
+- An asset is also skipped with a warning when its path holds anything but letters, digits, spaces, slashes and `._,()&#+~=-`, or has a component that is empty, `.`, `..` or starts with a dash. Every path on the archive passed this on 2026-12-26.

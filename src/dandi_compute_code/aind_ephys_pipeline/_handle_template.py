@@ -1,10 +1,10 @@
 import pathlib
 
 import beartype
-import jinja2
 
 from ._globals import _FIRST_PIPELINE_VERSION_WITH_NWB_INPUT_FOLDER, _RAW_TEMPLATE_FILE_PATH
 from ._pipeline_version import _parse_pipeline_version
+from .._render_submission_template import _render_submission_template
 
 
 @beartype.beartype
@@ -71,24 +71,25 @@ def generate_aind_ephys_submission_script(
     else:
         data_path = str(pathlib.Path(nwb_file_path).parent)
 
-    raw_template = _RAW_TEMPLATE_FILE_PATH.read_text()
-    template = jinja2.Template(source=raw_template)
-    script = template.render(
-        log_directory=log_directory,
-        nwb_file_path=nwb_file_path,
-        data_path=data_path,
-        uses_nwb_input_folder=uses_nwb_input_folder,
-        nwb_link_name=f"{pathlib.Path(nwb_file_path).name}.nwb",
-        results_directory=results_directory,
-        work_directory=work_directory,
-        apptainer_cache_directory=apptainer_cache_directory,
-        environment_directory=environment_directory,
-        config_file_path=config_file_path,
-        pipeline_file_path=pipeline_file_path,
-        pipeline_repo_directory=pipeline_repo_directory,
-        pipeline_version=pipeline_version,
-        params_file_path=params_file_path,
-        temp_name=temp_name,
-        done_tracker_file_path=done_tracker_file_path,
+    script = _render_submission_template(
+        template_file_path=_RAW_TEMPLATE_FILE_PATH,
+        values={
+            "log_directory": log_directory,
+            "nwb_file_path": nwb_file_path,
+            "data_path": data_path,
+            "uses_nwb_input_folder": uses_nwb_input_folder,
+            "nwb_link_name": f"{pathlib.Path(nwb_file_path).name}.nwb",
+            "results_directory": results_directory,
+            "work_directory": work_directory,
+            "apptainer_cache_directory": apptainer_cache_directory,
+            "environment_directory": environment_directory,
+            "config_file_path": config_file_path,
+            "pipeline_file_path": pipeline_file_path,
+            "pipeline_repo_directory": pipeline_repo_directory,
+            "pipeline_version": pipeline_version,
+            "params_file_path": params_file_path,
+            "temp_name": temp_name,
+            "done_tracker_file_path": done_tracker_file_path,
+        },
     )
     script_file_path.write_text(data=f"{script}\n")  # Extra newline to prevent improper console wrapping in manual mode

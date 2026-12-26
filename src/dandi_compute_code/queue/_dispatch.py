@@ -42,6 +42,7 @@ from ._globals import (
 )
 from ._handle_template import generate_array_dispatch_script
 from .._base_directory import _processing_directory
+from ..dandiset import is_supported_path
 
 _log = logging.getLogger(__name__)
 
@@ -215,10 +216,17 @@ def _pending_code_dirs_for_pipeline(*, pipeline: str, code_dir_paths: list[str])
     Select the capsule ``code`` directories belonging to *pipeline*.
 
     A capsule path spells its pipeline out as a ``pipeline-<name>`` segment, which is what is
-    matched here.
+    matched here. A capsule at a path preparation would refuse today is left out with a warning.
     """
     pipeline_segment = f"/pipeline-{pipeline}/"
-    selected = [code_dir_path for code_dir_path in code_dir_paths if pipeline_segment in code_dir_path]
+    selected = []
+    for code_dir_path in code_dir_paths:
+        if pipeline_segment not in code_dir_path:
+            continue
+        if not is_supported_path(code_dir_path):
+            _log.warning("Skipping capsule %r: its path contains characters that jobs do not support", code_dir_path)
+            continue
+        selected.append(code_dir_path)
     return selected
 
 

@@ -69,7 +69,7 @@ from ._queue_utils import (
 from ._tsv_sidecar import _tsv_sidecar_string
 from .._base_directory import _DEFAULT_BASE_DIRECTORY
 from ..aind_ephys_pipeline import UnmappedContentIDError
-from ..dandiset import move_job_capsule, write_dandiset_file
+from ..dandiset import UnsupportedAssetError, is_supported_path, move_job_capsule, write_dandiset_file
 from ..dandiset._globals import (
     _FAILED_RUNS_ARCHIVE_DANDISET_ID,
     _JOB_CAPSULES_DANDISET_ID,
@@ -1122,7 +1122,7 @@ class PipelineQueue:
         Lightweight check intended to gate capsule creation, as :meth:`has_pending_jobs` gates
         dispatch: it crosses every pipeline and parameters combination with the qualifying
         content IDs, as creation does, and keeps those that have no capsule yet and that resolve
-        to a Dandiset path (an unmapped content ID is skipped by creation too). A pipeline's
+        to a Dandiset path that jobs support (creation skips the others too). A pipeline's
         daily creation cap is applied as creation applies it, so a pipeline that has used up
         today's cap contributes nothing. It reads only from the network, so it needs no local
         pipeline checkout and no SLURM access.
@@ -1153,7 +1153,7 @@ class PipelineQueue:
 
         state = cls.from_dandi()
         existing_capsule_keys = state.existing_capsule_keys()
-        mapped_content_ids = _load_content_id_to_usage_dandiset_path().keys()
+        content_id_to_usage_dandiset_path = _load_content_id_to_usage_dandiset_path()
         allowances = cls._daily_creation_allowances(
             pipelines=pipelines,
             pipeline_names=list(params_keys_by_pipeline),
@@ -1170,7 +1170,8 @@ class PipelineQueue:
             }
             pipeline_labels = []
             for content_id in cls._qualifying_content_ids(pipeline_name):
-                if content_id not in mapped_content_ids:
+                usage_dandiset_path = content_id_to_usage_dandiset_path.get(content_id)
+                if usage_dandiset_path is None or not is_supported_path(next(iter(usage_dandiset_path.values()))):
                     continue
                 pipeline_labels.extend(
                     f"{pipeline_name}/{params_key}/{content_id}"
@@ -1319,7 +1320,7 @@ class PipelineQueue:
                             config_key=config_key,
                             force_new_capsule=force_latest_versions,
                         )
-                    except UnmappedContentIDError as error:
+                    except (UnmappedContentIDError, UnsupportedAssetError) as error:
                         _log.warning(f"Skipping {label}: {error}")
                         continue
                     if script_file_path is None:

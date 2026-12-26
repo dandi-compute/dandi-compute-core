@@ -6,6 +6,7 @@ from unittest import mock
 
 import pytest
 
+from dandi_compute_code.dandiset import UnsupportedAssetError
 from dandi_compute_code.queue import JobCapsule, JobInfo, PipelineQueue
 
 _MODULE = "dandi_compute_code.queue._pipeline_queue"
@@ -292,6 +293,24 @@ def test_capsule_that_already_existed_is_not_counted_or_limited() -> None:
     ):
         mock_prepare.side_effect = [None, pathlib.Path("submit.sh"), None]
         created_count = PipelineQueue.create_job_capsules(content_ids=["asset-bbb", "asset-ccc", "asset-ddd"], limit=1)
+
+    assert mock_prepare.call_count == 2
+    assert created_count == 1
+
+
+@pytest.mark.ai_generated
+def test_skips_an_asset_jobs_do_not_support(mock_latest_pipeline_version: mock.MagicMock) -> None:
+    """One such asset is skipped, and the assets after it still get their capsules."""
+    with (
+        mock.patch(f"{_MODULE}._load_pipeline_config", return_value=_AIND_PIPELINE_CONFIG),
+        mock.patch(
+            f"{_AIND_MODULE}.prepare_aind_ephys_job",
+            side_effect=[UnsupportedAssetError("unsupported"), _SCRIPT_FILE_PATH],
+        ) as mock_prepare,
+    ):
+        created_count = PipelineQueue.create_job_capsules(
+            content_ids=["asset-unsupported", "asset-new"], force_latest_versions=True
+        )
 
     assert mock_prepare.call_count == 2
     assert created_count == 1
