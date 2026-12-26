@@ -332,6 +332,23 @@ def test_submission_script_uploads_the_run_provenance_with_the_logs(capsule: dic
 
 @pytest.mark.ai_generated
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_submission_script_fails_and_keeps_the_outputs_when_the_final_upload_fails(
+    capsule: dict[str, pathlib.Path],
+) -> None:
+    """A run whose outputs never reached the archive must not be marked done."""
+    (capsule["stubs"] / "dandi").write_text(_DANDI_STUB + "exit 3\n")
+
+    completed = _run_to_completion(capsule=capsule)
+
+    assert completed.returncode == 3, completed.stdout + completed.stderr
+    assert "The final upload exited with status 3" in completed.stdout
+    assert not capsule["done_tracker"].exists()
+    assert (capsule["capsule"] / "derivatives" / "nwb").is_dir()
+    assert (capsule["capsule"] / "logs" / "trace.txt").read_text() == "trace\n"
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 @pytest.mark.parametrize("capsule_directory_name", _SHELL_SYNTAX_DIRECTORY_NAMES)
 def test_submission_script_runs_in_a_directory_named_with_shell_syntax(capsule: dict[str, pathlib.Path]) -> None:
     completed = _run_to_completion(capsule=capsule)
