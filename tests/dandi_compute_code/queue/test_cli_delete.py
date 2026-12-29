@@ -51,7 +51,7 @@ def test_cli_delete_requires_a_job_or_a_version_with_its_pipeline(args: list[str
         result = runner.invoke(_dandicompute_group, ["archive", "delete", *args, "--preview"])
 
     assert result.exit_code == 2
-    assert "Provide either --job JOB_ID, or both --version VERSION and --pipeline NAME." in result.output
+    assert "Provide either --job JOB_IDS, or both --version VERSION and --pipeline NAME." in result.output
     mock_from_dandi.assert_not_called()
 
 
@@ -95,9 +95,10 @@ def test_cli_delete_deletes_a_version_of_a_pipeline_from_the_failed_runs_archive
     assert "dandicompute jobs refresh" in result.output
     mock_from_dandi.assert_called_once_with(dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID)
     mock_delete.assert_called_once_with(
-        job_id=None,
+        job_ids=None,
         version="v1.1.1",
         pipeline="aind+ephys",
+        allow_any_status=False,
         dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
         dry_run=False,
     )
@@ -122,9 +123,10 @@ def test_cli_delete_deletes_one_job_by_id() -> None:
     )
     assert _CAPSULE_PATH in result.output
     mock_delete.assert_called_once_with(
-        job_id="job-240101aa000c",
+        job_ids=["job-240101aa000c"],
         version=None,
         pipeline=None,
+        allow_any_status=False,
         dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
         dry_run=False,
     )
@@ -165,9 +167,10 @@ def test_cli_delete_preview_lists_provenance_without_an_api_key() -> None:
     assert [line.strip() for line in provenance.splitlines() if line.strip()] == expected_lines
     assert "dandicompute jobs refresh" not in result.output
     mock_delete.assert_called_once_with(
-        job_id=None,
+        job_ids=None,
         version="v1.1.1",
         pipeline="aind+ephys",
+        allow_any_status=False,
         dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
         dry_run=True,
     )
@@ -204,6 +207,7 @@ def test_cli_delete_reports_when_nothing_matches(args: list[str], description: s
         pytest.param(["--version", " ", "--pipeline", "lfp"], id="blank-version"),
         pytest.param(["--version", "v1.4.0", "--pipeline", " "], id="blank-pipeline"),
         pytest.param(["--job", " "], id="blank-job"),
+        pytest.param(["--job", " , "], id="blank-job-list"),
     ],
 )
 def test_cli_delete_rejects_a_blank_selection_as_a_usage_error(args: list[str]) -> None:
@@ -215,3 +219,63 @@ def test_cli_delete_rejects_a_blank_selection_as_a_usage_error(args: list[str]) 
 
     assert result.exit_code == 2
     assert "must not be blank" in result.output
+
+
+@pytest.mark.ai_generated
+def test_cli_delete_takes_a_list_of_jobs_and_reports_the_missing_ones() -> None:
+    """`delete --job` splits on commas, forwards --force, and names the IDs the archive does not hold."""
+    runner = CliRunner()
+
+    with (
+        mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key"}),
+        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi,
+    ):
+        mock_delete = mock_from_dandi.return_value.delete_capsules
+        mock_delete.return_value = {_CAPSULE_PATH: _ENTRY}
+        result = runner.invoke(
+            _dandicompute_group, ["archive", "delete", "--job", "240101aa000c,240101aa000d", "--force"]
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "Skipped 1 job ID(s) not in Dandiset 001873: job-240101aa000d" in result.output
+    assert "Deleted 1 requested job capsule(s) from Dandiset 001873" in result.output
+    mock_delete.assert_called_once_with(
+        job_ids=["240101aa000c", "240101aa000d"],
+        version=None,
+        pipeline=None,
+        allow_any_status=True,
+        dandiset_id=_FAILED_RUNS_ARCHIVE_DANDISET_ID,
+        dry_run=False,
+    )
+
+
+@pytest.mark.ai_generated
+def test_cli_delete_refuses_a_job_that_is_not_pending() -> None:
+    """A failed capsule is refused as a usage error, before anything is deleted."""
+    runner = CliRunner()
+
+    with (
+        mock.patch.dict(os.environ, {"DANDI_API_KEY": "test-key"}),
+        mock.patch(f"{_GROUP}.PipelineQueue.from_dandi", return_value=PipelineQueue(entries=[_ENTRY])),
+        mock.patch("subprocess.run") as mock_run,
+    ):
+        result = runner.invoke(_dandicompute_group, ["archive", "delete", "--job", "240101aa000c"])
+
+    assert result.exit_code == 2
+    assert "job-240101aa000c (failed)" in result.output
+    mock_run.assert_not_called()
+
+
+@pytest.mark.ai_generated
+def test_cli_delete_refuses_force_with_a_version() -> None:
+    """--force only relaxes the check on --job, so it is refused with --version."""
+    runner = CliRunner()
+
+    with mock.patch(f"{_GROUP}.PipelineQueue.from_dandi") as mock_from_dandi:
+        result = runner.invoke(
+            _dandicompute_group, ["archive", "delete", "--version", "v1.4.0", "--pipeline", "lfp", "--force"]
+        )
+
+    assert result.exit_code == 2
+    assert "--force only applies to --job" in result.output
+    mock_from_dandi.assert_not_called()

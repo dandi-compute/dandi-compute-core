@@ -37,6 +37,7 @@ from ..dandiset._job_id import (
     _next_available_job_id,
 )
 from ..dandiset._load_content_id_to_usage_dandiset_path import _load_content_id_to_usage_dandiset_path
+from ..dandiset._validate_source_asset import validate_source_asset
 from ..schemas import validate_registry
 
 _log = logging.getLogger(__name__)
@@ -107,6 +108,9 @@ def prepare_aind_ephys_job(
         The parameters file does not conform to the parameters schema the pipeline ships
         at ``pipeline_version``, fetched from the pipeline repository. This is checked
         before anything is downloaded, written or uploaded, so no job capsule is formed.
+    UnsupportedAssetError
+        The content ID, Dandiset ID or path of the asset contains characters that jobs do
+        not support.
     ValueError
         Raised in any of the following situations.
 
@@ -242,6 +246,7 @@ def prepare_aind_ephys_job(
         raise UnmappedContentIDError(message)
 
     dandiset_id, dandiset_path = next(iter(content_id_to_usage_dandiset_path[content_id].items()))
+    validate_source_asset(content_id=content_id, dandiset_id=dandiset_id, within_dandiset_path=dandiset_path)
     output_within_dandiset_path = dandiset_path.removesuffix(".nwb")
     # Parse BIDS entities from all path components (directory parts and filename stem),
     # and skip tokens that are modality suffixes (no "-" separator, e.g. "ecephys").

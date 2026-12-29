@@ -69,7 +69,7 @@ from ._queue_utils import (
 from ._tsv_sidecar import _tsv_sidecar_string
 from .._base_directory import _DEFAULT_BASE_DIRECTORY
 from ..aind_ephys_pipeline import UnmappedContentIDError
-from ..dandiset import move_job_capsule, write_dandiset_file
+from ..dandiset import UnsupportedAssetError, is_supported_path, move_job_capsule, write_dandiset_file
 from ..dandiset._globals import (
     _FAILED_RUNS_ARCHIVE_DANDISET_ID,
     _JOB_CAPSULES_DANDISET_ID,
@@ -598,18 +598,24 @@ class PipelineQueue:
     def delete_capsules(
         self,
         *,
-        job_id: str | None = None,
+        job_ids: list[str] | None = None,
         version: str | None = None,
         pipeline: str | None = None,
         dandiset_id: str = _FAILED_RUNS_ARCHIVE_DANDISET_ID,
+        allow_any_status: bool = False,
         dry_run: bool = False,
     ) -> dict[str, JobCapsule]:
         """
-        Delete one job capsule, or every capsule of one pipeline's version, from a Dandiset on the archive.
+        Delete the named job capsules, or every capsule of one pipeline's version, from a Dandiset on the archive.
 
-        Give either *job_id* alone, or *version* together with *pipeline*. A version must be
+        Give either *job_ids* alone, or *version* together with *pipeline*. A version must be
         paired with its pipeline so that one version number cannot clobber the capsules of
         every pipeline that happens to share it.
+
+        Capsules named by *job_ids* must be ``pending``, meaning they were never claimed and hold no
+        logs or outputs. If any of them has another status, nothing is deleted. Pass
+        *allow_any_status* to delete them anyway. A job ID the Dandiset does not hold is skipped, so
+        a list can be given again after a partial failure.
 
         An entry matches *version* when its recorded version is *version*, with or without a
         leading ``v``. A *version* without build metadata also matches its builds, so ``v1.4.0``
@@ -619,8 +625,8 @@ class PipelineQueue:
 
         Parameters
         ----------
-        job_id : str, optional
-            The ``job-{YYMMDD}{hash}`` ID of the one capsule to delete, as recorded in ``jobs.tsv``.
+        job_ids : list of str, optional
+            The ``job-{YYMMDD}{hash}`` IDs of the capsules to delete, as recorded in ``jobs.tsv``.
             The ``job-`` prefix may be left off.
         version : str, optional
             The pipeline version whose capsules are deleted, as recorded in ``jobs.tsv``.
@@ -631,6 +637,9 @@ class PipelineQueue:
         dandiset_id : str, optional
             The Dandiset the capsules are deleted from. Defaults to the failed runs
             archive Dandiset (``001873``).
+        allow_any_status : bool, optional
+            When ``True``, capsules named by *job_ids* are deleted whatever their status. Has no
+            effect with *version*, which always selects every status.
         dry_run : bool, optional
             When ``True``, return the capsules that would be deleted without deleting them.
 
@@ -643,24 +652,25 @@ class PipelineQueue:
         Raises
         ------
         ValueError
-            If neither or both of *job_id* and *version* are given, if *version* is given
-            without *pipeline* or *pipeline* without *version*, or if any of them is blank.
+            If neither or both of *job_ids* and *version* are given, if *version* is given
+            without *pipeline* or *pipeline* without *version*, or if any of them is blank. Also if
+            a capsule named by *job_ids* is not pending and *allow_any_status* is ``False``.
         RuntimeError
             If ``DANDI_API_KEY`` is not set or is blank and *dry_run* is ``False``.
         subprocess.CalledProcessError
             If ``dandi delete`` fails. Capsules deleted before the failure stay deleted.
         """
-        if (job_id is None) == (version is None):
-            message = "Give either `job_id`, or `version` together with `pipeline`."
+        if (job_ids is None) == (version is None):
+            message = "Give either `job_ids`, or `version` together with `pipeline`."
             raise ValueError(message)
-        if job_id is not None and pipeline is not None:
-            message = "`pipeline` only narrows `version`, not `job_id`."
+        if job_ids is not None and pipeline is not None:
+            message = "`pipeline` only narrows `version`, not `job_ids`."
             raise ValueError(message)
         if version is not None and pipeline is None:
             message = "`version` must be paired with `pipeline`, so it cannot clobber every pipeline sharing it."
             raise ValueError(message)
-        if job_id is not None and not job_id.strip():
-            message = "`job_id` must not be blank."
+        if job_ids is not None and (not job_ids or any(not job_id.strip() for job_id in job_ids)):
+            message = "`job_ids` must not be blank."
             raise ValueError(message)
         release = None if version is None else version.strip().removeprefix("v")
         if release is not None and not release:
@@ -673,16 +683,22 @@ class PipelineQueue:
             message = "`DANDI_API_KEY` environment variable is not set or is blank."
             raise RuntimeError(message)
 
+        requested_job_ids = None if job_ids is None else set(map(_normalize_job_id, job_ids))
         entries = []
         for entry in self.entries:
-            if job_id is not None:
-                matches = entry.job.job_id == _normalize_job_id(job_id)
+            if requested_job_ids is not None:
+                matches = entry.job.job_id in requested_job_ids
             else:
                 recorded = entry.job.version.removeprefix("v")
                 matches_version = recorded == release or recorded.partition("+")[0] == release
                 matches = matches_version and entry.job.pipeline == pipeline.strip()
             if matches:
                 entries.append(entry)
+        if requested_job_ids is not None and not allow_any_status:
+            refused = [f"{entry.job.job_id} ({entry.status})" for entry in entries if entry.status != "pending"]
+            if refused:
+                message = f"Nothing was deleted, because these job capsules are not pending: {', '.join(refused)}."
+                raise ValueError(message)
         deleted: dict[str, JobCapsule] = {}
         if not entries:
             return deleted
@@ -1106,7 +1122,7 @@ class PipelineQueue:
         Lightweight check intended to gate capsule creation, as :meth:`has_pending_jobs` gates
         dispatch: it crosses every pipeline and parameters combination with the qualifying
         content IDs, as creation does, and keeps those that have no capsule yet and that resolve
-        to a Dandiset path (an unmapped content ID is skipped by creation too). A pipeline's
+        to a Dandiset path that jobs support (creation skips the others too). A pipeline's
         daily creation cap is applied as creation applies it, so a pipeline that has used up
         today's cap contributes nothing. It reads only from the network, so it needs no local
         pipeline checkout and no SLURM access.
@@ -1137,7 +1153,7 @@ class PipelineQueue:
 
         state = cls.from_dandi()
         existing_capsule_keys = state.existing_capsule_keys()
-        mapped_content_ids = _load_content_id_to_usage_dandiset_path().keys()
+        content_id_to_usage_dandiset_path = _load_content_id_to_usage_dandiset_path()
         allowances = cls._daily_creation_allowances(
             pipelines=pipelines,
             pipeline_names=list(params_keys_by_pipeline),
@@ -1154,7 +1170,8 @@ class PipelineQueue:
             }
             pipeline_labels = []
             for content_id in cls._qualifying_content_ids(pipeline_name):
-                if content_id not in mapped_content_ids:
+                usage_dandiset_path = content_id_to_usage_dandiset_path.get(content_id)
+                if usage_dandiset_path is None or not is_supported_path(next(iter(usage_dandiset_path.values()))):
                     continue
                 pipeline_labels.extend(
                     f"{pipeline_name}/{params_key}/{content_id}"
@@ -1303,7 +1320,7 @@ class PipelineQueue:
                             config_key=config_key,
                             force_new_capsule=force_latest_versions,
                         )
-                    except UnmappedContentIDError as error:
+                    except (UnmappedContentIDError, UnsupportedAssetError) as error:
                         _log.warning(f"Skipping {label}: {error}")
                         continue
                     if script_file_path is None:

@@ -93,6 +93,9 @@ if [ -n "${STUB_RUN_STARTED_FILE_PATH:-}" ]; then
 fi
 exit "${STUB_RUN_STATUS:-0}"
 """,
+    "leak": """#!/bin/bash
+echo "leak" >> "$STUB_CALLS"
+""",
     "dandi": """#!/bin/bash
 echo "dandi $* from $PWD with token ${DANDI_API_KEY:-none}" >> "$STUB_CALLS"
 if [[ " $* " == *" --allow-any-path "* ]] && [ -z "${DANDI_DEVEL:-}" ]; then
@@ -105,6 +108,14 @@ fi
 exit "${STUB_UPLOAD_STATUS:-0}"
 """,
 }
+_SHELL_SYNTAX_DIRECTORY_NAMES = [
+    "with space (a) & b",
+    "`leak`",
+    "$(leak)",
+    "a;leak;b",
+    'a"leak"b',
+    "a'leak'b",
+]
 _PID_PLACEHOLDER = "PID"
 _UPLOAD_CALL_TEMPLATE = "dandi upload --allow-any-path --validation skip from {dataset_directory} with token {token}"
 
@@ -163,9 +174,14 @@ def _render(tmp_path: pathlib.Path) -> str:
 
 
 @pytest.fixture
-def capsule(tmp_path: pathlib.Path) -> _Capsule:
+def capsule_directory_name() -> str:
+    return "job-abc"
+
+
+@pytest.fixture
+def capsule(tmp_path: pathlib.Path, capsule_directory_name: str) -> _Capsule:
     """A rendered capsule in a temporary tree, run against stubs of the cluster's tools."""
-    dataset_directory = tmp_path / "001697" / "derivatives" / "job-abc"
+    dataset_directory = tmp_path / "001697" / "derivatives" / capsule_directory_name
     log_directory = dataset_directory / "logs"
     log_directory.mkdir(parents=True)
     output_nwb_file_path = dataset_directory / "derivatives" / "nwb" / "sub-01_desc-lfp_ecephys.nwb"
@@ -235,10 +251,10 @@ def test_rendered_script_runs_every_step_from_the_image(tmp_path) -> None:
     assert "conda" not in script
     assert "miniforge" not in script
     assert "module load apptainer" in script
-    assert 'duct --fail-time 0 --clobber --output-prefix "/dataset/logs/duct_"' in script
+    assert "duct --fail-time 0 --clobber --output-prefix /dataset/logs/duct_ " in script
     assert "export APPTAINERENV_DANDI_DEVEL=1" in script
-    assert f'apptainer pull --disable-cache "$PARTIAL_IMAGE_FILE_PATH" "docker://{_CONTAINER_IMAGE}"' in script
-    assert 'IMAGE_FILE_PATH="/work/apptainer_cache/image.img"' in script
+    assert f'apptainer pull --disable-cache "$PARTIAL_IMAGE_FILE_PATH" docker://{_CONTAINER_IMAGE}' in script
+    assert "IMAGE_FILE_PATH=/work/apptainer_cache/image.img\n" in script
     assert 'BIND_PATHS="/orcd/data/dandi/001:/orcd/data/dandi/001,/orcd/data/dandi/002:/orcd/data/dandi/002"' in script
     assert 'apptainer exec --cleanenv --bind "$BIND_PATHS" "$IMAGE_FILE_PATH" "$@"' in script
 
@@ -248,9 +264,9 @@ def test_rendered_script_invokes_pipeline_on_input_path(tmp_path) -> None:
     script = _render(tmp_path)
 
     assert "python -m dandi_compute_code.lfp_pipeline" in script
-    assert '--input "/data/blobs/abc/def/0123456789"' in script
-    assert '--output "/dataset/derivatives/nwb/sub-01_desc-lfp_ecephys.nwb"' in script
-    assert '--params "default"' in script
+    assert "--input /data/blobs/abc/def/0123456789 " in script
+    assert "--output /dataset/derivatives/nwb/sub-01_desc-lfp_ecephys.nwb " in script
+    assert "--params default\n" in script
 
 
 @pytest.mark.ai_generated
@@ -260,7 +276,7 @@ def test_rendered_script_uploads_from_an_exit_trap_set_before_any_setup(tmp_path
     assert script.index("trap upload_capsule EXIT") < script.index(f"source {_MODULES_INIT_FILE_PATH}")
     assert "run_in_image dandi upload --allow-any-path --validation skip" in script
     assert "DANDI_DEVEL=1 dandi upload --allow-any-path --validation skip" in script
-    assert f'echo "{_TEMP_NAME}" >> /processing/done.txt' in script
+    assert f"echo {_TEMP_NAME} >> /processing/done.txt" in script
 
 
 @_requires_bash
@@ -296,6 +312,38 @@ def test_successful_run_keeps_its_output_and_uploads_the_capsule(capsule: _Capsu
     ]
     calls = [_mask_pid(call) for call in capsule.calls()]
     assert calls == expected_calls
+
+
+@_requires_bash
+@pytest.mark.ai_generated
+@pytest.mark.parametrize("capsule_directory_name", _SHELL_SYNTAX_DIRECTORY_NAMES)
+def test_capsule_runs_in_a_directory_named_with_shell_syntax(capsule: _Capsule) -> None:
+    result = capsule.run()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert capsule.output_nwb_file_path.read_text() == "partial\n"
+    assert capsule.calls()[-1] == capsule.upload_call()
+    assert "leak" not in capsule.calls()
+
+
+@pytest.mark.ai_generated
+def test_directory_with_a_line_break_is_refused(tmp_path: pathlib.Path) -> None:
+    """The log directory is on an `#SBATCH` line, which a line break would end."""
+    with pytest.raises(ValueError, match="`log_directory` contains a control character"):
+        generate_lfp_submission_script(
+            script_file_path=tmp_path / "submit.sh",
+            log_directory="/dataset\n/logs",
+            dataset_directory="/dataset",
+            container_image=_CONTAINER_IMAGE,
+            image_file_path="/work/image.img",
+            nwb_file_path="/blob",
+            output_nwb_file_path="/dataset/output.nwb",
+            parameters_key="default",
+            temp_name=_TEMP_NAME,
+            done_tracker_file_path="/processing/done.txt",
+        )
+
+    assert not (tmp_path / "submit.sh").exists()
 
 
 @pytest.mark.ai_generated
