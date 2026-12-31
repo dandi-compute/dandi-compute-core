@@ -10,6 +10,7 @@ from dandi_compute_code.queue import JobCapsule, JobInfo, PipelineQueue, compose
 
 _RECORD = "# Report: 2026-12-21_2026-12-27 common issues investigation\n\nSee 2026-01-01_2026-01-02.\n"
 _LINK = "https://github.com/dandi-compute/dandi-compute-core/pull/1"
+_IDS_LINK = "https://github.com/dandi-compute/dandi-compute-core/actions/runs/2"
 
 
 def _entry(
@@ -66,45 +67,47 @@ def test_compose_assessment_email() -> None:
 
     # A capsule listed by both tables counts once.
     email = compose_assessment_email(
-        record=_RECORD, entries=[*entries, entries[2]], title="Added it", link=_LINK, description="\nTwo failed.\n\n- x"
+        record=_RECORD,
+        entries=[*entries, entries[2]],
+        link=_LINK,
+        ids_link=_IDS_LINK,
+        description="Assesses 2 jobs. 1 falls under 1 new cause, and 1 under 1 cause seen before.\n\n- x",
     )
 
-    assert email.subject == "DANDI Compute week 2026-12-21 to 2026-12-27: 2 succeeded, 2 failed"
-    assert email.body == f"""Added it
-{_LINK}
+    assert email.subject == "DANDI Compute 12-21 to 12-27: 2 succeeded, 2 failed"
+    assert email.body == f"""4 jobs ran: 2 ✅  2 ❌  (3 GB processed)
 
-Two failed.
+Lupin: 1 ✅  1 ❌
+LFP: 1 ✅  0 ❌
+unknown: 0 ✅  1 ❌
 
-WHAT RAN, 2026-12-21 to 2026-12-27
-4 jobs: 2 succeeded, 2 failed, 3 GB processed
-- AIND lupin-v1.5.3: 1 succeeded, 1 failed, 2 GB processed
-- AIND unknown: 0 succeeded, 1 failed, 0 B processed
-- LFP: 1 succeeded, 0 failed, 2 GB processed
-0 new jobs were formed.
+Failed most at: job_dispatch (1), unknown (1)
+AIND causes: 1 new (1 jobs), 1 known (1 jobs)
 
-FAILED AT
-- job_dispatch: 1
-- no step recorded: 1
-
-SUCCESSFUL JOBS, AIND lupin-v1.5.3 (1)
-261220000001
-
-SUCCESSFUL JOBS, LFP (1)
-261220000002
-
-FAILED JOBS, AIND lupin-v1.5.3 (1)
-261220000003
-
-FAILED JOBS, AIND unknown (1)
-261220000004
+Review: {_LINK}
+Job IDs: {_IDS_LINK}
 """
+    assert "**Lupin, successful (1)**\n\n```\n261220000001\n```" in email.job_ids
+    assert "**Lupin, failed (1)**\n\n```\n261220000003\n```" in email.job_ids
+
+
+@pytest.mark.ai_generated
+def test_compose_assessment_email_without_failures_or_causes() -> None:
+    entry = _entry(number=1, status="successful", completed="2026-12-21T00:00:00-05:00")
+
+    email = compose_assessment_email(record=_RECORD, entries=[entry], link=_LINK, ids_link=_IDS_LINK)
+
+    assert "Failed most at" not in email.body
+    assert "causes" not in email.body
 
 
 @pytest.mark.ai_generated
 @pytest.mark.parametrize("scope", ["v1.5.2", "2026-12-21_open", "all"])
 def test_compose_assessment_email_requires_an_interval(scope: str) -> None:
     with pytest.raises(ValueError, match="names no interval"):
-        compose_assessment_email(record=f"# Report: {scope} common issues\n", entries=[], title="Added it", link=_LINK)
+        compose_assessment_email(
+            record=f"# Report: {scope} common issues\n", entries=[], link=_LINK, ids_link=_IDS_LINK
+        )
 
 
 @pytest.mark.ai_generated
@@ -114,12 +117,15 @@ def test_jobs_email_command_writes_the_output(tmp_path: pathlib.Path) -> None:
     table_path = tmp_path / "jobs.tsv"
     PipelineQueue(entries=_entries()).to_tsv(table_path)
     output_path = tmp_path / "output"
+    summary_path = tmp_path / "summary"
 
-    arguments = ["jobs", "email", str(record_path), "--table", str(table_path), "--title", "Added it", "--link", _LINK]
-    result = CliRunner().invoke(_dandicompute_group, [*arguments, "--output", str(output_path)])
+    arguments = ["jobs", "email", str(record_path), "--table", str(table_path), "--link", _LINK, "--ids", _IDS_LINK]
+    arguments += ["--output", str(output_path), "--summary", str(summary_path)]
+    result = CliRunner().invoke(_dandicompute_group, arguments)
 
     assert result.exit_code == 0, result.output
     lines = output_path.read_text().splitlines()
-    assert lines[0] == "subject=DANDI Compute week 2026-12-21 to 2026-12-27: 2 succeeded, 2 failed"
+    assert lines[0] == "subject=DANDI Compute 12-21 to 12-27: 2 succeeded, 2 failed"
     assert lines[1].startswith("body<<BODY_")
     assert lines[-1] == lines[1].removeprefix("body<<")
+    assert summary_path.read_text().startswith("### Jobs that ran 2026-12-21 to 2026-12-27\n")

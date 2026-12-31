@@ -3,6 +3,7 @@ The email sent when a weekly assessment pull request opens (`.github/workflows/e
 
 It gives the pull request's link and what ran in the days the assessment covers, read from the
 ``jobs.tsv`` tables of the queue and its archive. The assessment itself covers only failed AIND jobs.
+The email is kept short enough to read in 30 seconds. The job IDs go in the workflow run's summary.
 """
 
 import collections
@@ -19,16 +20,24 @@ from ._job_capsule import JobCapsule
 #: The assessments leave this Dandiset out, since it only holds test runs.
 _TEST_DANDISET_ID = "001849"
 _INTERVAL_RE = re.compile(r"^# Report: .*?(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\b", re.MULTILINE)
-_PIPELINE_LABELS = {"aind+ephys": "AIND", "lfp": "LFP"}
+#: The sentence that opens the pull request's description (see `docs/assessments/README.md`).
+_CAUSES_RE = re.compile(
+    r"(?P<new_jobs>\d+) falls? under (?P<new>\d+) new causes?, "
+    r"and (?P<old_jobs>\d+) under (?P<old>\d+) causes? seen before"
+)
+#: The sorter each kind of AIND parameter set selects, where its name does not say so.
+_SORTER_LABELS = {"default": "Kilosort 4", "lupin": "Lupin", "dartsort": "DARTsort"}
+_STEPS_SHOWN = 3
 
 
 @beartype.beartype
 @dataclasses.dataclass(frozen=True)
 class AssessmentEmail:
-    """The subject and plain-text body of the assessment email."""
+    """The subject and plain-text body of the assessment email, and the job IDs in Markdown."""
 
     subject: str
     body: str
+    job_ids: str
 
 
 @beartype.beartype
@@ -43,28 +52,19 @@ def _format_bytes(size: int, /) -> str:
 
 @beartype.beartype
 def _label(entry: JobCapsule, /) -> str:
-    """The pipeline and parameter set of a job, such as ``AIND lupin-v1.5.3``."""
-    pipeline = _PIPELINE_LABELS.get(entry.job.pipeline, entry.job.pipeline)
+    """What a job ran, whatever the version: the sorter of an AIND job, or else the pipeline."""
     if entry.job.pipeline == "lfp":
-        return pipeline
+        return "LFP"
     registry = _PARAMS_REGISTRIES.get(entry.job.pipeline, {})
-    keys = [key for key, value in registry.items() if entry.job.params and value["md5"].startswith(entry.job.params)]
-    params = next((key for key in keys if "-v" in key), keys[0] if keys else entry.job.params)
-    return f"{pipeline} {params}"
+    keys = (key for key, value in registry.items() if entry.job.params and value["md5"].startswith(entry.job.params))
+    name = next(keys, entry.job.params).split("-v")[0]
+    return _SORTER_LABELS.get(name, name)
 
 
 @beartype.beartype
-def _size(entries: Iterable[JobCapsule], /) -> int:
-    return sum(entry.asset_size_bytes or 0 for entry in entries)
-
-
-@beartype.beartype
-def _result(entries: list[JobCapsule], /) -> str:
-    successful = [entry for entry in entries if entry.status == "successful"]
-    return (
-        f"{len(successful)} succeeded, {len(entries) - len(successful)} failed, "
-        f"{_format_bytes(_size(successful))} processed"
-    )
+def _counts(entries: list[JobCapsule], /) -> str:
+    successful = sum(entry.status == "successful" for entry in entries)
+    return f"{successful} ✅  {len(entries) - successful} ❌"
 
 
 @beartype.beartype
@@ -74,7 +74,7 @@ def _job_ids(entries: list[JobCapsule], /) -> str:
 
 @beartype.beartype
 def compose_assessment_email(
-    *, record: str, entries: Iterable[JobCapsule], title: str, link: str, description: str = ""
+    *, record: str, entries: Iterable[JobCapsule], link: str, ids_link: str, description: str = ""
 ) -> AssessmentEmail:
     """
     Compose the email announcing an assessment pull request.
@@ -88,12 +88,12 @@ def compose_assessment_email(
         The text of the assessment record, whose title names the days it covers.
     entries : iterable of JobCapsule
         The job capsules of the queue and of its archive.
-    title : str
-        The title of the pull request.
     link : str
         The URL of the pull request.
+    ids_link : str
+        The URL of the page that shows the job IDs.
     description : str, optional
-        The description of the pull request. Its first line is quoted.
+        The description of the pull request, which counts the causes of the failures.
 
     Raises
     ------
@@ -113,34 +113,35 @@ def compose_assessment_email(
         for entry in unique.values()
         if entry.status in ("successful", "failed") and since <= (entry.job_completion_time or "")[:10] <= until
     ]
-    formed = sum(since <= (entry.created_at or "")[:10] <= until for entry in unique.values())
     groups = collections.defaultdict(list)
     for entry in ran:
         groups[_label(entry)].append(entry)
-    by_status = {status: [entry for entry in ran if entry.status == status] for status in ("successful", "failed")}
+    ordered = sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
+    successful = [entry for entry in ran if entry.status == "successful"]
+    failed = [entry for entry in ran if entry.status == "failed"]
     # A step is recorded as "job_dispatch (job-dispatch)", the process and its task's tag.
-    steps = collections.Counter(
-        re.sub(r" \([^)]*\)", "", entry.failure_step or "no step recorded") for entry in by_status["failed"]
-    )
+    steps = collections.Counter(re.sub(r" \([^)]*\)", "", entry.failure_step or "unknown") for entry in failed)
+    processed = _format_bytes(sum(entry.asset_size_bytes or 0 for entry in successful))
 
-    lines = [title, link]
-    quoted = next((line.strip() for line in description.splitlines() if line.strip()), "")
-    if quoted:
-        lines += ["", quoted]
-    lines += ["", f"WHAT RAN, {since} to {until}", f"{len(ran)} jobs: {_result(ran)}"]
-    lines += [f"- {label}: {_result(group)}" for label, group in sorted(groups.items())]
-    lines += [f"{formed} new jobs were formed."]
+    lines = [f"{len(ran)} jobs ran: {_counts(ran)}  ({processed} processed)", ""]
+    lines += [f"{label}: {_counts(group)}" for label, group in ordered]
+    lines += [""]
     if steps:
-        lines += ["", "FAILED AT"]
-        lines += [f"- {step}: {count}" for step, count in sorted(steps.items(), key=lambda item: (-item[1], item[0]))]
-    for status, heading in (("successful", "SUCCESSFUL JOBS"), ("failed", "FAILED JOBS")):
-        for label, group in sorted(groups.items()):
+        top_steps = sorted(steps.items(), key=lambda item: (-item[1], item[0]))[:_STEPS_SHOWN]
+        lines += ["Failed most at: " + ", ".join(f"{step} ({count})" for step, count in top_steps)]
+    causes = _CAUSES_RE.search(description)
+    if causes is not None:
+        lines += [
+            "AIND causes: {new} new ({new_jobs} jobs), {old} known ({old_jobs} jobs)".format(**causes.groupdict())
+        ]
+    lines += ["", f"Review: {link}", f"Job IDs: {ids_link}"]
+
+    id_lines = [f"### Jobs that ran {since} to {until}"]
+    for label, group in ordered:
+        for status in ("successful", "failed"):
             selected = [entry for entry in group if entry.status == status]
             if selected:
-                lines += ["", f"{heading}, {label} ({len(selected)})", _job_ids(selected)]
+                id_lines += ["", f"**{label}, {status} ({len(selected)})**", "", "```", _job_ids(selected), "```"]
 
-    subject = (
-        f"DANDI Compute week {since} to {until}: "
-        f"{len(by_status['successful'])} succeeded, {len(by_status['failed'])} failed"
-    )
-    return AssessmentEmail(subject=subject, body="\n".join(lines) + "\n")
+    subject = f"DANDI Compute {since[5:]} to {until[5:]}: {len(successful)} succeeded, {len(failed)} failed"
+    return AssessmentEmail(subject=subject, body="\n".join(lines) + "\n", job_ids="\n".join(id_lines) + "\n")

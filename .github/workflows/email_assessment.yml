@@ -1,7 +1,7 @@
 name: Email assessment
 
-# Emails when the weekly assessment pull request opens, with what ran in the days it covers. The
-# routine that opens it acts as its reader's own account, and GitHub notifies nobody of what they
+# Emails when the weekly assessment pull request opens, with a few lines on what ran in the days
+# it covers. The run's summary lists the job IDs. The routine that opens it acts as its reader's own account, and GitHub notifies nobody of what they
 # did themselves. Run it by hand with a pull request's number to send that email again.
 
 on:
@@ -81,10 +81,11 @@ jobs:
           done < "$RUNNER_TEMP/snapshots"
           dandicompute jobs email "$RUNNER_TEMP/record.md" \
             "${tables[@]}" \
-            --title "$(jq -r .title "$RUNNER_TEMP/pull.json")" \
             --link "$(jq -r .html_url "$RUNNER_TEMP/pull.json")" \
+            --ids "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --description "$(jq -r '.body // ""' "$RUNNER_TEMP/pull.json")" \
-            --output "$GITHUB_OUTPUT"
+            --output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Send the email
         if: steps.record.outputs.path != ''

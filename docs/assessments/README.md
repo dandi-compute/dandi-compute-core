@@ -27,7 +27,7 @@ The links land on headings. `build_report.py` heads every report of a record `##
 
 A pull request that adds a record has a short description that repeats nothing of the record. It is one sentence with the counts, then links into the record as rendered on its branch: the record and its Summary, Seen before and Actions by owner sections.
 
-When such a pull request opens, the [Email assessment](../../.github/workflows/email_assessment.yml) workflow emails its link and what ran in the days it covers: the jobs that succeeded and failed in every pipeline, the bytes processed and the job ids. It reads the days from the record's title and the jobs from the tables under **Queue snapshot**, so keep both in the form given here. Without them the email has only the link. To send it again, run the workflow by hand with the pull request's number.
+When such a pull request opens, the [Email assessment](../../.github/workflows/email_assessment.yml) workflow emails its link and a few lines on what ran in the days it covers: the jobs that succeeded and failed per sorter and pipeline, the bytes processed and where most jobs failed. The job ids are in the summary of the workflow's run. The counts of new and known causes come from the description's sentence, in the form the skill gives. It reads the days from the record's title and the jobs from the tables under **Queue snapshot**, so keep both in the form given here. Without them the email has only the link. To send it again, run the workflow by hand with the pull request's number.
 
 ## Provenance
 
