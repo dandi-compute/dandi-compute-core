@@ -1,0 +1,102 @@
+name: Email assessment
+
+# Emails when the weekly assessment pull request opens, with what ran in the days it covers. The
+# routine that opens it acts as its reader's own account, and GitHub notifies nobody of what they
+# did themselves. Run it by hand with a pull request's number to send that email again.
+
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - "docs/assessments/20*.md"
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Number of the assessment pull request
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+
+jobs:
+  Email:
+    # A pull request from a fork gets no secrets, so it could not send the email.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Find the record the pull request adds
+        id: record
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" > "$RUNNER_TEMP/pull.json"
+          path=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[]
+            | select(.status == "added" and (.filename | test("^docs/assessments/[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?\\.md$")))
+            | .filename' | tail -n 1)
+          if [ -z "$path" ]; then
+            echo "::notice::Pull request $NUMBER adds no assessment record, so no email is sent."
+          fi
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      - name: Check out repository
+        if: steps.record.outputs.path != ''
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        if: steps.record.outputs.path != ''
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Compose the email
+        id: email
+        if: steps.record.outputs.path != ''
+        # The email still goes out with the link when this fails.
+        continue-on-error: true
+        env:
+          RECORD: ${{ steps.record.outputs.path }}
+        run: |
+          pip install --quiet .
+          sha=$(jq -r .head.sha "$RUNNER_TEMP/pull.json")
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/$RECORD?ref=$sha" > "$RUNNER_TEMP/record.md"
+          # The tables the assessment itself read, the queue's and its archive's, so the counts agree.
+          grep -m 1 '^| Queue snapshot ' "$RUNNER_TEMP/record.md" \
+            | grep -oE 'https://dandiarchive\.s3\.amazonaws\.com/blobs/[0-9a-f/-]+' > "$RUNNER_TEMP/snapshots"
+          tables=()
+          while read -r url; do
+            table="$RUNNER_TEMP/jobs-${#tables[@]}.tsv"
+            curl -fsSL --retry 3 -o "$table" "$url"
+            tables+=(--table "$table")
+          done < "$RUNNER_TEMP/snapshots"
+          dandicompute jobs email "$RUNNER_TEMP/record.md" \
+            "${tables[@]}" \
+            --title "$(jq -r .title "$RUNNER_TEMP/pull.json")" \
+            --link "$(jq -r .html_url "$RUNNER_TEMP/pull.json")" \
+            --description "$(jq -r '.body // ""' "$RUNNER_TEMP/pull.json")" \
+            --output "$GITHUB_OUTPUT"
+
+      - name: Send the email
+        if: steps.record.outputs.path != ''
+        uses: dawidd6/action-send-mail@v22
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: >-
+            ${{ steps.email.outputs.subject || format('DANDI Compute weekly assessment: PR {0}', env.NUMBER) }}
+          to: cody.c.baker.phd@gmail.com  # Add more with comma separation (no spaces)
+          from: DANDI Compute <dandi-compute@users.noreply.github.com>
+          body: >-
+            ${{ steps.email.outputs.body || format('{0}/{1}/pull/{2} is open. The summary of the week could not be composed, see {0}/{1}/actions/runs/{3}', github.server_url, github.repository, env.NUMBER, github.run_id) }}

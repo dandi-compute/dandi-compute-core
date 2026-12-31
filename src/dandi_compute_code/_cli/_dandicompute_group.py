@@ -2,6 +2,7 @@ import logging
 import os
 import pathlib
 import re
+import secrets
 
 import beartype
 import click
@@ -21,6 +22,7 @@ from ..queue import (
     JobCapsule,
     PipelineQueue,
     clean_dispatch_directories,
+    compose_assessment_email,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -611,6 +613,51 @@ def _jobs_pending_command(context: click.Context, silent: bool = False) -> None:
     if not silent:
         _styled_echo(text="true" if pending else "false", color="green" if pending else "yellow")
     context.exit(0 if pending else 1)
+
+
+# dandicompute jobs email RECORD [OPTIONS]
+@_jobs_group.command(name="email")
+@click.argument("record_path", metavar="RECORD", type=click.Path(exists=True, dir_okay=False, path_type=pathlib.Path))
+@click.option(
+    "--table",
+    "table_paths",
+    help="A jobs.tsv table to read the jobs from. Give it once for the queue and once for its archive.",
+    required=True,
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=pathlib.Path),
+)
+@click.option("--title", help="Title of the pull request that adds the record.", required=True)
+@click.option("--link", help="URL of that pull request.", required=True)
+@click.option("--description", help="Description of that pull request.", default="", show_default=False)
+@click.option(
+    "--output",
+    "output_path",
+    help="Also append the subject and body to this GitHub Actions output file.",
+    type=click.Path(dir_okay=False, path_type=pathlib.Path),
+    default=None,
+)
+def _jobs_email_command(
+    record_path: pathlib.Path,
+    table_paths: tuple[pathlib.Path, ...],
+    title: str,
+    link: str,
+    description: str = "",
+    output_path: pathlib.Path | None = None,
+) -> None:
+    """Compose the email announcing the assessment RECORD, with what ran in the days it covers."""
+    entries = [entry for table_path in table_paths for entry in PipelineQueue.from_tsv(table_path)]
+    email = compose_assessment_email(
+        record=record_path.read_text(encoding="utf-8"),
+        entries=entries,
+        title=title,
+        link=link,
+        description=description,
+    )
+    click.echo(f"Subject: {email.subject}\n\n{email.body}", nl=False)
+    if output_path is not None:
+        delimiter = f"BODY_{secrets.token_hex(8)}"
+        with output_path.open(mode="a", encoding="utf-8") as stream:
+            stream.write(f"subject={email.subject}\nbody<<{delimiter}\n{email.body}{delimiter}\n")
 
 
 # dandicompute jobs dispatch [OPTIONS]
