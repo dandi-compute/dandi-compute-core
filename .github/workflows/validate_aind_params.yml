@@ -1,0 +1,49 @@
+name: Validate AIND parameters against the newest release
+
+# The queue forms AIND capsules at the highest release tag in the cluster's checkout of the pipeline
+# repository, with the parameter sets named in `queue/pipeline_configs.json`. This fails when one of
+# them cannot be used at the newest upstream release, which would stop capsule creation once that
+# checkout has it. It runs with the daily tests rather than in the test suite, so that an upstream
+# release cannot fail an unrelated pull request. A pull request runs it only when it changes what the
+# check reads.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/aind_params/**'
+      - '.github/workflows/validate_aind_params.yml'
+      - 'src/dandi_compute_code/aind_ephys_pipeline/params/**'
+      - 'src/dandi_compute_code/aind_ephys_pipeline/registries/registered_params.json'
+      - 'src/dandi_compute_code/queue/pipeline_configs.json'
+
+permissions:
+  contents: read
+
+# When called via workflow_call, github.workflow resolves to the caller's name, so the
+# suffix keeps this group distinct from the caller's own group (identical groups deadlock).
+concurrency:
+  group: ${{ github.workflow }}-validate-aind-params-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-aind-params:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Set up environment
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install the package
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install -e .
+
+      - name: Validate the queue's parameter sets against the newest pipeline release
+        run: python .github/aind_params/check_latest_release.py
