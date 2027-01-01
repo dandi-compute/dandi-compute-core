@@ -34,15 +34,35 @@ fi
 """
 
 
+_LEAK_STUB = """#!/bin/bash
+echo leak >> "$STUB_RECORD_DIRECTORY/leaks"
+"""
+_SHELL_SYNTAX_DIRECTORY_NAMES = [
+    "with space (a) & b",
+    "`leak`",
+    "$(leak)",
+    "a;leak;b",
+    'a"leak"b',
+    "a'leak'b",
+]
+
+
 @pytest.fixture
-def capsule(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
+def capsule_directory_name() -> str:
+    return "capsule"
+
+
+@pytest.fixture
+def capsule(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, capsule_directory_name: str
+) -> dict[str, pathlib.Path]:
     """
     A rendered capsule script, its directories, and stubs standing in for the cluster tools.
 
     The pipeline version is v1.1.0 unless a test parametrizes this fixture indirectly with another.
     """
     pipeline_version = getattr(request, "param", "v1.1.0")
-    capsule_directory = tmp_path / "001697" / "capsule"
+    capsule_directory = tmp_path / "001697" / capsule_directory_name
     log_directory = capsule_directory / "logs"
     results_directory = capsule_directory / "intermediate"
     log_directory.mkdir(parents=True)
@@ -76,7 +96,7 @@ def capsule(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> dict[str,
     stub_directory = tmp_path / "stubs"
     stub_directory.mkdir()
     stubs = {"nextflow": _NEXTFLOW_STUB, "dandi": _DANDI_STUB, "scontrol": _SCONTROL_STUB}
-    stubs.update({"pip": _NO_OP_STUB, "git": _NO_OP_STUB})
+    stubs.update({"pip": _NO_OP_STUB, "git": _NO_OP_STUB, "leak": _LEAK_STUB})
     stubs.update({"conda": _NO_OP_STUB, "module": _NO_OP_STUB, "tree": _NO_OP_STUB})
     for name, content in stubs.items():
         stub_file_path = stub_directory / name
@@ -308,6 +328,37 @@ def test_submission_script_uploads_the_run_provenance_with_the_logs(capsule: dic
     assert (capsule["capsule"] / "logs" / "provenance.json").read_text() == "provenance\n"
     assert (capsule["capsule"] / "logs" / "trace.txt").read_text() == "trace\n"
     assert not capsule["results"].exists()
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_submission_script_fails_and_keeps_the_outputs_when_the_final_upload_fails(
+    capsule: dict[str, pathlib.Path],
+) -> None:
+    """A run whose outputs never reached the archive must not be marked done."""
+    (capsule["stubs"] / "dandi").write_text(_DANDI_STUB + "exit 3\n")
+
+    completed = _run_to_completion(capsule=capsule)
+
+    assert completed.returncode == 3, completed.stdout + completed.stderr
+    assert "The final upload exited with status 3" in completed.stdout
+    assert not capsule["done_tracker"].exists()
+    assert (capsule["capsule"] / "derivatives" / "nwb").is_dir()
+    assert (capsule["capsule"] / "logs" / "trace.txt").read_text() == "trace\n"
+
+
+@pytest.mark.ai_generated
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("capsule_directory_name", _SHELL_SYNTAX_DIRECTORY_NAMES)
+def test_submission_script_runs_in_a_directory_named_with_shell_syntax(capsule: dict[str, pathlib.Path]) -> None:
+    completed = _run_to_completion(capsule=capsule)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert (capsule["capsule"] / "derivatives" / "nwb").is_dir()
+    assert (capsule["capsule"] / "logs" / "trace.txt").read_text() == "trace\n"
+    assert not capsule["results"].exists()
+    assert _calls(capsule["records"] / "dandi_calls") == [f"{capsule['capsule']} upload --validation skip"]
+    assert not (capsule["records"] / "leaks").exists()
 
 
 @pytest.mark.ai_generated
