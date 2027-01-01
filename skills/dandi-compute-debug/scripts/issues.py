@@ -22,7 +22,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))  # python -I drops the script dir
-from fetch_job import QUEUES, WORKSPACE, blob_url, get, load_queue
+from fetch_job import FAILED_STATUSES, QUEUES, WORKSPACE, blob_url, get, load_queue
 
 TEST_DANDISETS = {"001849"}
 # the main queue also holds the LFP pipeline's capsules
@@ -175,7 +175,7 @@ def main():
         for p in paths:
             by_job.setdefault(p["job_id"], []).append(p)
         for r in rows:
-            if r["status"] != "failed" or (source == "main" and r["dandiset_id"] in TEST_DANDISETS):
+            if r["status"] not in FAILED_STATUSES or (source == "main" and r["dandiset_id"] in TEST_DANDISETS):
                 continue
             if r.get("pipeline", PIPELINE) != PIPELINE:
                 continue
@@ -196,6 +196,7 @@ def main():
                     dandiset=r["dandiset_id"],
                     asset=r["within_dandiset_path"],
                     version=r["version"],
+                    status=r["status"],
                     created=r["created_at"][:10],
                     failed=day,
                     prefix=prefix,
