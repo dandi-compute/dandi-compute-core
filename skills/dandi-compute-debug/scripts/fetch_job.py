@@ -79,7 +79,10 @@ def first_error_block(log_text, /):
     return "\n".join(errs[:20]) or "(no ERROR lines found)"
 
 
-PAGE_TO_TSV_STATUS = {"success": "successful", "queued": "pending"}
+# a partial success did not succeed either, and differs from a failed run only in the outputs it kept.
+# The page shows both as failed.
+FAILED_STATUSES = {"failed", "partial_success"}
+PAGE_TO_TSV_STATUSES = {"success": {"successful"}, "queued": {"pending"}, "failed": FAILED_STATUSES}
 # a page link must narrow the selection with one of these, since it implies --all
 PAGE_FILTERS = {"dandiset", "subject", "session", "job"}
 
@@ -95,7 +98,7 @@ def matches_page_filter(*, row, query):
         want.get("dandiset", row["dandiset_id"]) == row["dandiset_id"]
         and want.get("subject", subject and subject.group(1)) == (subject and subject.group(1))
         and want.get("session", session and session.group(1)) == (session and session.group(1))
-        and (status is None or PAGE_TO_TSV_STATUS.get(status, status) == row["status"])
+        and (status is None or row["status"] in PAGE_TO_TSV_STATUSES.get(status, {status}))
         and want.get("job", row["job_id"]) == row["job_id"]
     )
 
