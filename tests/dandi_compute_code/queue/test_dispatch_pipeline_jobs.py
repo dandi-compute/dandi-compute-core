@@ -920,3 +920,26 @@ def test_generated_array_script_is_valid_bash(base_directory: pathlib.Path, sign
     check = subprocess.run(["bash", "-n", str(result.arrays[0].script_file_path)], capture_output=True, text=True)
 
     assert check.returncode == 0, check.stderr
+
+
+@pytest.mark.ai_generated
+def test_dispatch_leaves_out_a_capsule_whose_path_jobs_do_not_support(
+    base_directory: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A capsule formed before preparation checked its asset's path can still be pending."""
+    unsupported_code_dir_path = "derivatives/dandiset-000409/sub-`a`/pipeline-aind+ephys/job-240101abc127/code"
+    with caplog.at_level("WARNING"):
+        result = _dispatch(
+            base_directory=base_directory, code_dir_paths=[unsupported_code_dir_path, *_AIND_CODE_DIR_PATHS]
+        )
+
+    assert _manifest(result) == _AIND_CODE_DIR_PATHS
+    assert "contains characters that jobs do not support" in caplog.text
+
+
+@pytest.mark.ai_generated
+def test_dispatch_script_turns_off_core_dumps_before_running_the_capsule(base_directory: pathlib.Path) -> None:
+    """A capsule formed before its own script did so must not upload a core dump."""
+    script = _script(_dispatch(base_directory=base_directory, code_dir_paths=_AIND_CODE_DIR_PATHS))
+
+    assert script.index("ulimit -c 0") < script.index("dandi download")

@@ -29,6 +29,7 @@ from ..dandiset._job_id import (
     _next_available_job_id,
 )
 from ..dandiset._load_content_id_to_usage_dandiset_path import _load_content_id_to_usage_dandiset_path
+from ..dandiset._validate_source_asset import validate_source_asset
 
 _log = logging.getLogger(__name__)
 
@@ -199,6 +200,12 @@ def prepare_lfp_job(
     pathlib.Path or None
         The path to the generated submission script, or ``None`` if a capsule
         already existed.
+
+    Raises
+    ------
+    UnsupportedAssetError
+        The content ID, Dandiset ID or path of the asset contains characters that jobs do
+        not support.
     """
     if not content_id and not (dandiset_id and dandiset_path):
         message = "Either content_id or both dandiset_id and dandiset_path must be provided."
@@ -226,6 +233,7 @@ def prepare_lfp_job(
         raise UnmappedContentIDError(message)
 
     dandiset_id, dandiset_path = next(iter(content_id_to_usage_dandiset_path[content_id].items()))
+    validate_source_asset(content_id=content_id, dandiset_id=dandiset_id, within_dandiset_path=dandiset_path)
     output_within_dandiset_path = dandiset_path.removesuffix(".nwb")
 
     dandi_compute_code_commit_hash = _codebase_commit_hash()
