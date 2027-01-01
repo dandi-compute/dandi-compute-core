@@ -112,6 +112,19 @@ Capsules are archived only by job ID. Pick the ones to archive from the `job_id`
 
 A capsule that fails to move is left in `001697` and the rest are still archived. The command then lists what moved and what failed, prints a `--job` command to retry the failures, and exits non-zero. The summary also lists any job IDs skipped as already archived. Rerunning the same `--job` list after a partial success is safe, since the moved capsules are skipped. A retry completes a capsule that an earlier attempt left half uploaded to the archive, in both Dandisets. Assets already there are skipped, the rest are uploaded, and only then is the source deleted. Once a failed capsule is archived, the next `jobs create` sees no capsule for that asset and forms a fresh one.
 
+#### Retry failures after a release
+
+A failed capsule keeps its asset from being given another one, even after a new pipeline version is out. `jobs retryable` lists the failed capsules that a newer version could get through, as the list `--job` takes.
+
+```bash
+dandicompute jobs retryable --pipeline lfp             # one pipeline
+dandicompute jobs retryable --days 7                   # only capsules of the last week, instead of 30 days
+```
+
+It lists a capsule when it failed on an older version than new capsules would run now, and uses the parameters and config they would be given. A capsule with other parameters or another config does not stand in the way of a new one, so it is left out. The command changes nothing. Archive the listed capsules, and the next `jobs create` can form new ones for their assets.
+
+Each job is retried once per version, since its new capsule runs the latest one. The version of `lfp` is this package's own, which changes with most pull requests, so its failures are listed again sooner than those of `aind+ephys`.
+
 #### Copy, then prune
 
 A faster, two-step alternative to `archive add` copies capsules into `001873` first and deletes them from `001697` only once the copy is confirmed.

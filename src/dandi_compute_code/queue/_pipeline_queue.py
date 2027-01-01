@@ -69,6 +69,7 @@ from ._queue_utils import (
 from ._tsv_sidecar import _tsv_sidecar_string
 from .._base_directory import _DEFAULT_BASE_DIRECTORY
 from ..aind_ephys_pipeline import UnmappedContentIDError
+from ..aind_ephys_pipeline._pipeline_version import _parse_pipeline_version
 from ..dandiset import UnsupportedAssetError, is_supported_path, move_job_capsule, write_dandiset_file
 from ..dandiset._globals import (
     _FAILED_RUNS_ARCHIVE_DANDISET_ID,
@@ -978,6 +979,77 @@ class PipelineQueue:
             for entry in self.entries
             if entry.content_id
         }
+
+    def retryable_job_ids(
+        self,
+        *,
+        only_pipeline: str | None = None,
+        config_key: str = "default",
+        max_age_days: int = 30,
+        base_directory: pathlib.Path = _DEFAULT_BASE_DIRECTORY,
+    ) -> list[str]:
+        """
+        Job IDs of the failed capsules that a newer pipeline version could get through.
+
+        A failed capsule keeps its asset from being given another one, whatever version it ran
+        (see :meth:`existing_capsule_keys`). One is listed here when all of these hold:
+
+        - Its status is ``"failed"``.
+        - It was created in the last *max_age_days* days.
+        - It ran an older version than new capsules would run now.
+        - It uses the parameters and config that new capsules are formed with. Any other capsule
+          does not stand in the way of a new one.
+
+        A job is therefore retried once per version. The new capsule runs the latest version, so
+        when it fails too, it is listed again only after the next one.
+
+        Nothing is archived or formed. That takes archiving the listed capsules, after which
+        :meth:`create_job_capsules` forms new ones for their assets.
+
+        Parameters
+        ----------
+        only_pipeline : str, optional
+            List only this pipeline's capsules instead of every pipeline's in the configuration.
+            Raises if the name is not configured.
+        config_key : str, optional
+            Key for the registered job configuration new capsules are formed with.
+        max_age_days : int, optional
+            Leave out capsules created longer ago than this.
+        base_directory : pathlib.Path, optional
+            The structured base directory, holding the checkout of the pipeline repository for
+            pipelines that live in one.
+
+        Returns
+        -------
+        list[str]
+            The job IDs, oldest capsule first.
+        """
+        params_keys_by_pipeline = self._params_keys_to_create(
+            pipelines=_load_pipeline_config().get("pipelines", {}), only_pipeline=only_pipeline, only_params_key=None
+        )
+        oldest_created_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=max_age_days)
+        job_ids_by_creation = []
+        for pipeline_name, params_keys in params_keys_by_pipeline.items():
+            latest_version = self.resolve_latest_pipeline_version(pipeline=pipeline_name, base_directory=base_directory)
+            latest_version_numbers = _parse_pipeline_version(latest_version, label="latest pipeline")
+            config_id = self.resolve_config_key_to_id(pipeline=pipeline_name, config_key=config_key)
+            params_ids = {
+                self.resolve_params_key_to_id(pipeline=pipeline_name, params_key=params_key)
+                for params_key in params_keys
+            }
+            for entry in self.failed:
+                created_at = _parse_timestamp(entry.created_at)
+                if (
+                    entry.job.pipeline == pipeline_name
+                    and entry.job.params in params_ids
+                    and entry.job.config == config_id
+                    and created_at is not None
+                    and created_at >= oldest_created_at
+                    and _parse_pipeline_version(entry.job.version, label="recorded pipeline") < latest_version_numbers
+                ):
+                    job_ids_by_creation.append((created_at, entry.job.job_id))
+        job_ids = [job_id for _, job_id in sorted(job_ids_by_creation)]
+        return job_ids
 
     @classmethod
     def resolve_latest_pipeline_version(

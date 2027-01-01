@@ -511,6 +511,60 @@ def _jobs_creatable_command(
     context.exit(0 if labels else 1)
 
 
+# dandicompute jobs retryable [OPTIONS]
+@_jobs_group.command(name="retryable")
+@click.option(
+    "--pipeline",
+    "only_pipeline",
+    help="List only the named pipeline's jobs (e.g. 'lfp' or 'aind+ephys'). Defaults to all configured pipelines.",
+    required=False,
+    type=str,
+    default=None,
+)
+@click.option(
+    "--config",
+    "config_key",
+    help="Registered configuration key new job capsules are formed with.",
+    required=False,
+    type=str,
+    default="default",
+)
+@click.option(
+    "--days",
+    "max_age_days",
+    help="Leave out job capsules created more than this many days ago.",
+    required=False,
+    type=click.IntRange(min=1),
+    default=30,
+    show_default=True,
+)
+@_base_option
+def _jobs_retryable_command(
+    only_pipeline: str | None = None,
+    config_key: str = "default",
+    max_age_days: int = 30,
+    base_directory: pathlib.Path = _DEFAULT_BASE_DIRECTORY,
+) -> None:
+    """List the failed jobs that a newer pipeline version could get through.
+
+    Prints their job IDs on one line, in the form the --job option of the archive commands takes, and
+    nothing when there are none. It changes nothing. Once the listed capsules are archived,
+    `dandicompute jobs create` can form new ones for their assets.
+
+    A job is listed when it failed on an older version than new job capsules would run now, with the
+    same parameters and config. Each job is therefore retried once per version.
+    """
+    _configure_logging(silent=True)
+    job_ids = PipelineQueue.from_dandi().retryable_job_ids(
+        only_pipeline=only_pipeline,
+        config_key=config_key,
+        max_age_days=max_age_days,
+        base_directory=base_directory,
+    )
+    if job_ids:
+        click.echo(",".join(map(_bare_job_id, job_ids)))
+
+
 # dandicompute jobs refresh [OPTIONS]
 @_jobs_group.command(name="refresh")
 @click.option(
