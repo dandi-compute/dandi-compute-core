@@ -127,14 +127,14 @@ def test_scan_reports_a_log_that_could_not_be_read(monkeypatch: pytest.MonkeyPat
     assert scanned["signature"] is not None
 
 
-def _queue_row(*, job_id: str, pipeline: str, failed_at: str) -> dict:
+def _queue_row(*, job_id: str, pipeline: str, failed_at: str, status: str = "failed") -> dict:
     return dict(
         job_id=job_id,
         dandiset_id="000123",
         within_dandiset_path="sub-a/sub-a_ecephys.nwb",
         pipeline=pipeline,
         version="1.5.2",
-        status="failed",
+        status=status,
         created_at="2026-11-20T00:05:00-05:00",
         job_completion_time=failed_at,
     )
@@ -170,6 +170,36 @@ def test_main_keeps_aind_jobs_that_failed_in_the_interval(
     groups = json.loads(json_file_path.read_text())
     job_ids = [job["job_id"] for group in groups for job in group["jobs"]]
     assert job_ids == ["job-kept"]
+
+
+@pytest.mark.ai_generated
+def test_main_keeps_partial_successes_and_skips_jobs_that_did_not_fail(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A partial success did not succeed either, so it is triaged with the failed jobs and keeps its own status."""
+    failed_at = "2026-11-30T12:00:00-05:00"
+    rows = [
+        _queue_row(job_id=f"job-{status}", pipeline="aind+ephys", failed_at=failed_at, status=status)
+        for status in ["failed", "partial_success", "successful", "stalled", "pending", "unknown"]
+    ]
+    paths = [dict(job_id=row["job_id"], path=f"d/{row['job_id']}/logs/nextflow.log", content_id="0") for row in rows]
+
+    def load_queue(dandiset: str, /) -> tuple[list[dict], list[dict]]:
+        return rows, paths
+
+    def get(url: str, /) -> bytes:
+        return _TRACEBACK_LOG.encode()
+
+    monkeypatch.setattr(issues, "load_queue", load_queue)
+    monkeypatch.setattr(issues, "get", get)
+    json_file_path = tmp_path / "issues.json"
+    monkeypatch.setattr(sys, "argv", ["issues.py", "--json", str(json_file_path)])
+
+    issues.main()
+
+    groups = json.loads(json_file_path.read_text())
+    statuses = {job["job_id"]: job["status"] for group in groups for job in group["jobs"]}
+    assert statuses == {"job-failed": "failed", "job-partial_success": "partial_success"}
 
 
 @pytest.mark.ai_generated
@@ -214,6 +244,25 @@ _ROW = dict(
 def test_matches_page_filter(query: dict, expected_match: bool) -> None:
     match = fetch_job.matches_page_filter(row=_ROW, query=query)
     assert match == expected_match
+
+
+@pytest.mark.ai_generated
+@pytest.mark.parametrize(
+    ("page_status", "expected_statuses"),
+    [("failed", ["failed", "partial_success"]), ("success", ["successful"]), ("queued", ["pending"])],
+)
+def test_matches_page_filter_selects_the_statuses_the_page_shows_alike(
+    page_status: str, expected_statuses: list[str]
+) -> None:
+    """The page shows a partial success as failed, so a link to its failed jobs selects both."""
+    query = {"job": ["job-1"], "status": [page_status]}
+    statuses = ["pending", "stalled", "failed", "partial_success", "successful", "unknown"]
+
+    matches = [
+        status for status in statuses if fetch_job.matches_page_filter(row={**_ROW, "status": status}, query=query)
+    ]
+
+    assert matches == expected_statuses
 
 
 @pytest.mark.ai_generated

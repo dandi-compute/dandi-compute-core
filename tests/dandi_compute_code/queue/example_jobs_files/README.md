@@ -27,6 +27,7 @@ The point in the job lifecycle is the `status` column:
 - pending: code prepared but never submitted
 - stalled: submitted, but no logs or output ever appeared
 - failed: logs present, no output, or output present with a failed step in `logs/trace.txt`
+- partial_success: the same as failed, but a postprocessed Zarr or a spike sorting NWB file was kept (no example row)
 - successful: output present, with no failed step in its trace
 - unknown: nothing observed about the capsule at all
 
