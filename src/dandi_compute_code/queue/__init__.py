@@ -1,4 +1,5 @@
 from ._aind_ephys_pipeline_queue import AindEphysPipelineQueue
+from ._assessment_email import AssessmentEmail, compose_assessment_email
 from ._capsule_archive_error import CapsuleArchiveError
 from ._capsule_params import read_capsule_params
 from ._capsule_resources import CapsuleResources, read_capsule_resources
@@ -13,6 +14,7 @@ __all__ = [
     "JOB_STATUSES",
     "TEST_QUEUE_CONTENT_ID",
     "AindEphysPipelineQueue",
+    "AssessmentEmail",
     "CapsuleArchiveError",
     "CapsuleResources",
     "DispatchConfig",
@@ -23,6 +25,7 @@ __all__ = [
     "JobStatus",
     "PipelineQueue",
     "clean_dispatch_directories",
+    "compose_assessment_email",
     "dispatch_pipeline_jobs",
     "read_capsule_params",
     "read_capsule_resources",

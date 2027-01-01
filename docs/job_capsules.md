@@ -185,7 +185,7 @@ sequenceDiagram
     Run->>Proc: append the tree's name to processing/done.txt
 ```
 
-The submission script refers to the preparation tree by absolute path. That tree, `processing/prepare-job-*/001697/{capsule}/`, is where the pipeline writes its intermediate results, logs and outputs, and where its closing `dandi upload` uploads them from. The copy an array task downloads is used only to read `submit.sh` and to claim the capsule. Preparation trees therefore have to outlive the capsule's run, and nothing removes them automatically. `processing/done.txt` lists the ones whose script ran to completion.
+The submission script refers to the preparation tree by absolute path. That tree, `processing/prepare-job-*/001697/{capsule}/`, is where the pipeline writes its intermediate results, logs and outputs, and where its closing `dandi upload` uploads them from. The copy an array task downloads is used only to read `submit.sh` and to claim the capsule. Preparation trees therefore have to outlive the capsule's run, and nothing removes them automatically. `processing/done.txt` lists the ones whose script ran to completion, including the closing upload. When that upload fails, the job fails and the outputs stay in the tree to be uploaded by hand.
 
 ## Formation rules
 
@@ -197,3 +197,4 @@ The submission script refers to the preparation tree by absolute path. That tree
 - New capsules always target the latest version available on the machine. For `aind+ephys` that is the highest `vX.Y.Z` tag in the local pipeline checkout. For `lfp` it is this package's own version, which also picks the container tag.
 - An AIND parameter file declares the pipeline version it was written for. Preparation refuses a requested version in a different major series, or one older than the file's.
 - An asset whose content ID is missing from the `content-id-to-usage-dandiset-path` cache is skipped with a warning. When a content ID is used at several paths, the first one listed is used.
+- An asset is also skipped with a warning when its path holds anything but letters, digits, spaces, slashes and `._,()&#+~=-`, or has a component that is empty, `.`, `..` or starts with a dash. Every path on the archive passed this on 2026-12-26.

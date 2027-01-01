@@ -1,9 +1,9 @@
 import pathlib
 
 import beartype
-import jinja2
 
 from ._globals import _RAW_TEMPLATE_FILE_PATH
+from .._render_submission_template import _render_submission_template
 
 
 @beartype.beartype
@@ -58,17 +58,18 @@ def generate_lfp_submission_script(
     done_tracker_file_path : str
         The path to the done tracker file.
     """
-    raw_template = _RAW_TEMPLATE_FILE_PATH.read_text()
-    template = jinja2.Template(source=raw_template)
-    script = template.render(
-        log_directory=log_directory,
-        dataset_directory=dataset_directory,
-        container_image=container_image,
-        image_file_path=image_file_path,
-        nwb_file_path=nwb_file_path,
-        output_nwb_file_path=output_nwb_file_path,
-        parameters_key=parameters_key,
-        temp_name=temp_name,
-        done_tracker_file_path=done_tracker_file_path,
+    script = _render_submission_template(
+        template_file_path=_RAW_TEMPLATE_FILE_PATH,
+        values={
+            "log_directory": log_directory,
+            "dataset_directory": dataset_directory,
+            "container_image": container_image,
+            "image_file_path": image_file_path,
+            "nwb_file_path": nwb_file_path,
+            "output_nwb_file_path": output_nwb_file_path,
+            "parameters_key": parameters_key,
+            "temp_name": temp_name,
+            "done_tracker_file_path": done_tracker_file_path,
+        },
     )
     script_file_path.write_text(data=f"{script}\n")
