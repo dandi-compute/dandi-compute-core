@@ -534,7 +534,7 @@ def _jobs_creatable_command(
     "max_age_days",
     help="Leave out job capsules created more than this many days ago.",
     required=False,
-    type=click.IntRange(min=1),
+    type=click.IntRange(min=1, max=3650),
     default=30,
     show_default=True,
 )
@@ -548,13 +548,19 @@ def _jobs_retryable_command(
     """List the failed jobs that a newer pipeline version could get through.
 
     Prints their job IDs on one line, in the form the --job option of the archive commands takes, and
-    nothing when there are none. It changes nothing. Once the listed capsules are archived,
-    `dandicompute jobs create` can form new ones for their assets.
+    nothing when there are none. It changes nothing. Archiving the listed capsules returns their
+    assets to those `dandicompute jobs create` picks from, in its usual order and under its daily cap.
 
     A job is listed when it failed on an older version than new job capsules would run now, with the
-    same parameters and config. Each job is therefore retried once per version.
+    same parameters and config, and no other capsule of its asset would remain.
+
+    Exits with code 0 whether or not any job is listed.
     """
     _configure_logging(silent=True)
+    configured_pipelines = PipelineQueue.load_pipeline_config().get("pipelines", {})
+    if only_pipeline is not None and only_pipeline not in configured_pipelines:
+        message = f"'{only_pipeline}' is not configured. Configured pipelines are: {', '.join(configured_pipelines)}."
+        raise click.BadParameter(message, param_hint="'--pipeline'")
     job_ids = PipelineQueue.from_dandi().retryable_job_ids(
         only_pipeline=only_pipeline,
         config_key=config_key,

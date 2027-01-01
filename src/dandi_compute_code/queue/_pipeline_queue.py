@@ -57,6 +57,7 @@ from ._queue_utils import (
     _drop_excluded_dandisets,
     _extract_error_lines,
     _finalize_job_capsule_records,
+    _is_older_pipeline_version,
     _load_pipeline_config,
     _order_content_ids_for_uniform_dandiset_sampling,
     _read_claims,
@@ -69,7 +70,6 @@ from ._queue_utils import (
 from ._tsv_sidecar import _tsv_sidecar_string
 from .._base_directory import _DEFAULT_BASE_DIRECTORY
 from ..aind_ephys_pipeline import UnmappedContentIDError
-from ..aind_ephys_pipeline._pipeline_version import _parse_pipeline_version
 from ..dandiset import UnsupportedAssetError, is_supported_path, move_job_capsule, write_dandiset_file
 from ..dandiset._globals import (
     _FAILED_RUNS_ARCHIVE_DANDISET_ID,
@@ -999,12 +999,14 @@ class PipelineQueue:
         - It ran an older version than new capsules would run now.
         - It uses the parameters and config that new capsules are formed with. Any other capsule
           does not stand in the way of a new one.
+        - Every other capsule of the same asset, parameters and config is listed too. One that is
+          not would still keep the asset from being given a new one.
 
-        A job is therefore retried once per version. The new capsule runs the latest version, so
-        when it fails too, it is listed again only after the next one.
+        A new capsule runs the latest version, so a job that fails again is listed again only
+        after the next one.
 
-        Nothing is archived or formed. That takes archiving the listed capsules, after which
-        :meth:`create_job_capsules` forms new ones for their assets.
+        Nothing is archived or formed. Archiving the listed capsules returns their assets to those
+        :meth:`create_job_capsules` picks from, in its usual order and under its daily cap.
 
         Parameters
         ----------
@@ -1028,27 +1030,32 @@ class PipelineQueue:
             pipelines=_load_pipeline_config().get("pipelines", {}), only_pipeline=only_pipeline, only_params_key=None
         )
         oldest_created_at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=max_age_days)
-        job_ids_by_creation = []
+        created_at_by_job_id = {}
         for pipeline_name, params_keys in params_keys_by_pipeline.items():
             latest_version = self.resolve_latest_pipeline_version(pipeline=pipeline_name, base_directory=base_directory)
-            latest_version_numbers = _parse_pipeline_version(latest_version, label="latest pipeline")
             config_id = self.resolve_config_key_to_id(pipeline=pipeline_name, config_key=config_key)
             params_ids = {
                 self.resolve_params_key_to_id(pipeline=pipeline_name, params_key=params_key)
                 for params_key in params_keys
             }
-            for entry in self.failed:
-                created_at = _parse_timestamp(entry.created_at)
-                if (
-                    entry.job.pipeline == pipeline_name
-                    and entry.job.params in params_ids
-                    and entry.job.config == config_id
-                    and created_at is not None
+            entries_by_key = collections.defaultdict(list)
+            for entry in self.entries:
+                job = entry.job
+                if job.pipeline == pipeline_name and job.params in params_ids and job.config == config_id:
+                    entries_by_key[(job.params, entry.content_id)].append(entry)
+            for (_, content_id), entries in entries_by_key.items():
+                # Archiving frees the asset only when it leaves no other capsule behind.
+                if content_id and all(
+                    entry.status == "failed"
+                    and (created_at := _parse_timestamp(entry.created_at)) is not None
                     and created_at >= oldest_created_at
-                    and _parse_pipeline_version(entry.job.version, label="recorded pipeline") < latest_version_numbers
+                    and _is_older_pipeline_version(entry.job.version, than=latest_version)
+                    for entry in entries
                 ):
-                    job_ids_by_creation.append((created_at, entry.job.job_id))
-        job_ids = [job_id for _, job_id in sorted(job_ids_by_creation)]
+                    created_at_by_job_id.update(
+                        {entry.job.job_id: _parse_timestamp(entry.created_at) for entry in entries}
+                    )
+        job_ids = sorted(created_at_by_job_id, key=lambda job_id: (created_at_by_job_id[job_id], job_id))
         return job_ids
 
     @classmethod

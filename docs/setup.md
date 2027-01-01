@@ -121,9 +121,11 @@ dandicompute jobs retryable --pipeline lfp             # one pipeline
 dandicompute jobs retryable --days 7                   # only capsules of the last week, instead of 30 days
 ```
 
-It lists a capsule when it failed on an older version than new capsules would run now, and uses the parameters and config they would be given. A capsule with other parameters or another config does not stand in the way of a new one, so it is left out. The command changes nothing. Archive the listed capsules, and the next `jobs create` can form new ones for their assets.
+It lists a capsule when it failed on an older version than new capsules would run now, and uses the parameters and config they would be given. A capsule with other parameters or another config does not stand in the way of a new one, so it is left out. So is one whose asset has another capsule that would remain. The command changes nothing.
 
-Each job is retried once per version, since its new capsule runs the latest one. The version of `lfp` is this package's own, which changes with most pull requests, so its failures are listed again sooner than those of `aind+ephys`.
+Archiving the listed capsules does not start a retry by itself. It returns their assets to those `jobs create` picks from. `aind+ephys` has no daily cap, so its next run forms new capsules for all of them. `lfp` is capped at 2 capsules a day, picked at random from thousands of assets, so most of its failures wait for months.
+
+Check that a listed `lfp` job is no longer running before archiving it. A preempted run uploads its logs, which reads as `failed`, while SLURM starts it again.
 
 #### Copy, then prune
 
