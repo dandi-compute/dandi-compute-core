@@ -10,6 +10,7 @@ The records, newest last:
 | [2026-12-07](2026-12-07.md) | 2026-12-01_2026-12-06 | 71 | not posted |
 | [2026-12-14](2026-12-14.md) | 2026-12-07_2026-12-12 | 14 | not posted |
 | [2026-12-21](2026-12-21.md) | 2026-12-13_2026-12-20 | 22 | not posted |
+| [2026-12-28](2026-12-28.md) | 2026-12-21_2026-12-27 | 84 | not posted |
 
 ## Names
 
@@ -26,6 +27,8 @@ A fact that contradicts an earlier record is a correction. The new record gives 
 The links land on headings. `build_report.py` heads every report of a record `### Cause <n>`, and each of its parts `#### Cause <n><part>`, as in `#### Cause 4A`. GitHub anchors those headings as `#cause-4` and `#cause-4a`. The headings stay visible. Everything from one heading to the next is collapsed under the report's or the part's title. A `---` rule separates each cause from the next, the parts of a report included. On 2026-12-08 the 2026-11-30 record was rebuilt into this layout from its own reports. Its text did not change.
 
 A pull request that adds a record has a short description that repeats nothing of the record. It is one sentence with the counts, then links into the record as rendered on its branch: the record and its Summary, Seen before and Actions by owner sections.
+
+When such a pull request opens, the [Email assessment](../../.github/workflows/email_assessment.yml) workflow emails its link and a few lines on what ran in the days it covers: the jobs that succeeded and failed per sorter and pipeline, the bytes processed and where most jobs failed. The job ids are in the summary of the workflow's run. The counts of new and known causes come from the description's sentence, in the form the skill gives. It reads the days from the record's title and the jobs from the tables under **Queue snapshot**, so keep both in the form given here. Without them the email has only the link. To send it again, run the workflow by hand with the pull request's number.
 
 ## Provenance
 

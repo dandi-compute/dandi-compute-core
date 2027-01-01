@@ -149,3 +149,18 @@ def test_agrees_with_what_creation_forms() -> None:
         created_count = PipelineQueue.create_job_capsules()
 
     assert len(labels) == created_count == 2
+
+
+@pytest.mark.ai_generated
+def test_leaves_out_an_asset_whose_path_jobs_do_not_support() -> None:
+    """Creation skips such an asset, so it must not make the check report work to do."""
+    mapping = {"asset-new": {"000001": "sub-01/a`b.nwb"}, "asset-other": {"000001": "sub-01/a.nwb"}}
+    with (
+        mock.patch(f"{_MODULE}._load_pipeline_config", return_value=_AIND_PIPELINE_CONFIG),
+        mock.patch(f"{_MODULE}.PipelineQueue._qualifying_content_ids", return_value=list(mapping)),
+        mock.patch(f"{_MODULE}.PipelineQueue.from_dandi", return_value=PipelineQueue(entries=[])),
+        mock.patch(f"{_MODULE}._load_content_id_to_usage_dandiset_path", return_value=mapping),
+    ):
+        labels = PipelineQueue.creatable_job_labels()
+
+    assert labels == ["aind+ephys/default/asset-other"]

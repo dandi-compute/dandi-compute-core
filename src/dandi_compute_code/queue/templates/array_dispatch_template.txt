@@ -13,6 +13,9 @@
 {% endif %}
 set -euo pipefail
 
+# Capsules formed before their own script did this can still be pending.
+ulimit -c 0
+
 DANDISET_ID="{{ dandiset_id }}"
 MANIFEST_FILE_PATH="{{ manifest_file_path }}"
 TASK_DIRECTORY="{{ dispatch_directory }}/task-${SLURM_ARRAY_JOB_ID}-${SLURM_ARRAY_TASK_ID}"
