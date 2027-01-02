@@ -146,6 +146,29 @@ def _is_sorting_output(subpath: str, /) -> bool:
     return is_unnested_nwb_file
 
 
+#: How long to wait before asking for a file again, one entry per retry.
+_READ_RETRY_DELAYS_SECONDS = (1, 4)
+
+#: What a failed download raises. ``URLError`` and ``TimeoutError`` are both an ``OSError``.
+_DOWNLOAD_ERRORS = (OSError, http.client.HTTPException)
+
+
+@beartype.beartype
+def _download(url: str, /) -> bytes:
+    """Download a file, asking again when the failure may pass."""
+    for delay_seconds in _READ_RETRY_DELAYS_SECONDS:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return response.read()
+        except _DOWNLOAD_ERRORS as exception:
+            if isinstance(exception, urllib.error.HTTPError) and exception.code in (403, 404):
+                raise
+            _log.info("Reading %s again in %d s: %s", url, delay_seconds, exception)
+            time.sleep(delay_seconds)
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return response.read()
+
+
 @beartype.beartype
 def _load_upstream_assets_jsonld_metadata(dandiset_id: str) -> AssetsJsonldMetadata:
     """Fetch and index ``assets.jsonld`` for another dandiset by id."""
@@ -154,9 +177,8 @@ def _load_upstream_assets_jsonld_metadata(dandiset_id: str) -> AssetsJsonldMetad
     path_to_asset_metadata: dict[str, AssetMetadata] = {}
 
     try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            assets = json.load(response)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exception:
+        assets = json.loads(_download(url))
+    except (*_DOWNLOAD_ERRORS, json.JSONDecodeError) as exception:
         _log.warning("Unable to load upstream metadata from %s: %s", url, exception)
         return AssetsJsonldMetadata(
             content_id_to_asset=content_id_to_asset,
@@ -194,7 +216,7 @@ def _load_blob_size(content_id: str, /) -> int | None:
     try:
         with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=30) as response:
             content_length = response.headers.get("Content-Length")
-    except (urllib.error.URLError, TimeoutError) as exception:
+    except _DOWNLOAD_ERRORS as exception:
         _log.warning("Unable to read the size of blob %s: %s", url, exception)
         return None
     blob_size = int(content_length) if content_length is not None and content_length.isdigit() else None
@@ -231,26 +253,6 @@ class _UpstreamMetadataCache:
         return self._blob_sizes[content_id]
 
 
-#: How long to wait before asking for a small file again, one entry per retry.
-_READ_RETRY_DELAYS_SECONDS = (1, 4)
-
-
-@beartype.beartype
-def _read_blob(url: str, /) -> bytes:
-    """Download a small file, asking again when the failure may pass."""
-    for delay_seconds in _READ_RETRY_DELAYS_SECONDS:
-        try:
-            with urllib.request.urlopen(url, timeout=30) as response:
-                return response.read()
-        except (OSError, http.client.HTTPException) as exception:
-            if isinstance(exception, urllib.error.HTTPError) and exception.code in (403, 404):
-                raise
-            _log.info("Reading %s again in %d s: %s", url, delay_seconds, exception)
-            time.sleep(delay_seconds)
-    with urllib.request.urlopen(url, timeout=30) as response:
-        return response.read()
-
-
 @beartype.beartype
 def _read_asset_json(asset: dict[str, object], /) -> dict:
     """Download and parse a small JSON asset from its DANDI blob URL."""
@@ -259,8 +261,8 @@ def _read_asset_json(asset: dict[str, object], /) -> dict:
         if not isinstance(url, str) or "/blobs/" not in url:
             continue
         try:
-            payload = json.loads(_read_blob(url))
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exception:
+            payload = json.loads(_download(url))
+        except (*_DOWNLOAD_ERRORS, json.JSONDecodeError) as exception:
             _log.warning("Unable to read JSON asset from %s: %s", url, exception)
             continue
         if isinstance(payload, dict):
@@ -707,8 +709,8 @@ def _read_asset_text(asset: dict[str, object], /) -> str | None:
         if not isinstance(url, str) or "/blobs/" not in url:
             continue
         try:
-            return _read_blob(url).decode("utf-8", errors="replace")
-        except (urllib.error.URLError, TimeoutError, UnicodeDecodeError) as exception:
+            return _download(url).decode("utf-8", errors="replace")
+        except _DOWNLOAD_ERRORS as exception:
             _log.warning("Unable to read a text asset from %s: %s", url, exception)
     return None
 

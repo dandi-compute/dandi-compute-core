@@ -81,7 +81,9 @@ def test_a_download_that_fails_is_tried_again(entry: JobCapsule, subpath: str, f
     ("failures", "expected_waits"),
     [
         pytest.param([_http_error(503)] * 3, 2, id="slow-down"),
+        pytest.param([http.client.IncompleteRead(b"")] * 3, 2, id="dropped-connection"),
         pytest.param([_http_error(404)], 0, id="missing"),
+        pytest.param([_http_error(403)], 0, id="refused"),
     ],
 )
 def test_strict_raises_when_a_file_stays_unreadable(
@@ -98,9 +100,13 @@ def test_strict_raises_when_a_file_stays_unreadable(
 
 
 @pytest.mark.ai_generated
-def test_an_unreadable_file_is_only_logged_by_default(entry: JobCapsule) -> None:
+@pytest.mark.parametrize(
+    "failure",
+    [pytest.param(_http_error(503), id="slow-down"), pytest.param(ConnectionResetError(), id="dropped-connection")],
+)
+def test_an_unreadable_file_is_only_logged_by_default(entry: JobCapsule, failure: Exception) -> None:
     """Dispatching and refreshing carry on without the file."""
-    with _failing_downloads(entry=entry, subpath="logs/trace.txt", failures=[_http_error(503)] * 3):
+    with _failing_downloads(entry=entry, subpath="logs/trace.txt", failures=[failure] * 3):
         (refreshed_entry,) = PipelineQueue.from_dandi().entries
 
     assert refreshed_entry.status == "successful"
