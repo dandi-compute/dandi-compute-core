@@ -2,6 +2,6 @@
     "default": {
         "path": "name-default.json",
         "md5": "2f6768c9943cf3ad6c3c3fa7e8a33ea6",
-        "description": "The current recommended parameter set for extracting LFP. Removes bad channels, filters to 1-400 Hz, subtracts the median of all channels and resamples to 1250 Hz."
+        "description": "Filters to 1-400 Hz, applies a common median reference and resamples to 1250 Hz."
     }
 }
