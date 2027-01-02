@@ -12,11 +12,13 @@ from __future__ import annotations
 import collections
 import concurrent.futures
 import datetime
+import http.client
 import json
 import logging
 import pathlib
 import random
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Collection
@@ -144,6 +146,29 @@ def _is_sorting_output(subpath: str, /) -> bool:
     return is_unnested_nwb_file
 
 
+#: How long to wait before asking for a file again, one entry per retry.
+_READ_RETRY_DELAYS_SECONDS = (1, 4)
+
+#: What a failed download raises. ``URLError`` and ``TimeoutError`` are both an ``OSError``.
+_DOWNLOAD_ERRORS = (OSError, http.client.HTTPException)
+
+
+@beartype.beartype
+def _download(url: str, /) -> bytes:
+    """Download a file, asking again when the failure may pass."""
+    for delay_seconds in _READ_RETRY_DELAYS_SECONDS:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return response.read()
+        except _DOWNLOAD_ERRORS as exception:
+            if isinstance(exception, urllib.error.HTTPError) and exception.code in (403, 404):
+                raise
+            _log.info("Reading %s again in %d s: %s", url, delay_seconds, exception)
+            time.sleep(delay_seconds)
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return response.read()
+
+
 @beartype.beartype
 def _load_upstream_assets_jsonld_metadata(dandiset_id: str) -> AssetsJsonldMetadata:
     """Fetch and index ``assets.jsonld`` for another dandiset by id."""
@@ -152,9 +177,8 @@ def _load_upstream_assets_jsonld_metadata(dandiset_id: str) -> AssetsJsonldMetad
     path_to_asset_metadata: dict[str, AssetMetadata] = {}
 
     try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            assets = json.load(response)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exception:
+        assets = json.loads(_download(url))
+    except (*_DOWNLOAD_ERRORS, json.JSONDecodeError) as exception:
         _log.warning("Unable to load upstream metadata from %s: %s", url, exception)
         return AssetsJsonldMetadata(
             content_id_to_asset=content_id_to_asset,
@@ -192,7 +216,7 @@ def _load_blob_size(content_id: str, /) -> int | None:
     try:
         with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=30) as response:
             content_length = response.headers.get("Content-Length")
-    except (urllib.error.URLError, TimeoutError) as exception:
+    except _DOWNLOAD_ERRORS as exception:
         _log.warning("Unable to read the size of blob %s: %s", url, exception)
         return None
     blob_size = int(content_length) if content_length is not None and content_length.isdigit() else None
@@ -237,9 +261,8 @@ def _read_asset_json(asset: dict[str, object], /) -> dict:
         if not isinstance(url, str) or "/blobs/" not in url:
             continue
         try:
-            with urllib.request.urlopen(url, timeout=30) as response:
-                payload = json.load(response)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exception:
+            payload = json.loads(_download(url))
+        except (*_DOWNLOAD_ERRORS, json.JSONDecodeError) as exception:
             _log.warning("Unable to read JSON asset from %s: %s", url, exception)
             continue
         if isinstance(payload, dict):
@@ -255,9 +278,12 @@ class _CapsuleProvenanceCache:
     A capsule directory name carries only the job ID, so the pipeline version, codebase
     version, parameters and config are read back from the provenance block written into the
     capsule at preparation time.
+
+    ``unreadable_paths`` lists the files that are there but could not be read.
     """
 
     def __init__(self, metadata: AssetsJsonldMetadata, /) -> None:
+        self.unreadable_paths: list[str] = []
         self._metadata = metadata
         self._cache: dict[str, dict] = {}
 
@@ -283,7 +309,10 @@ class _CapsuleProvenanceCache:
         asset = self._metadata.content_id_to_asset.get(asset_metadata.content_id)
         if asset is None:
             return {}
-        provenance = _read_asset_json(asset).get(_PROVENANCE_KEY)
+        dataset_description = _read_asset_json(asset)
+        if not dataset_description:
+            self.unreadable_paths.append(asset_metadata.path)
+        provenance = dataset_description.get(_PROVENANCE_KEY)
         return provenance if isinstance(provenance, dict) else {}
 
 
@@ -680,9 +709,8 @@ def _read_asset_text(asset: dict[str, object], /) -> str | None:
         if not isinstance(url, str) or "/blobs/" not in url:
             continue
         try:
-            with urllib.request.urlopen(url, timeout=30) as response:
-                return response.read().decode("utf-8", errors="replace")
-        except (urllib.error.URLError, TimeoutError, UnicodeDecodeError) as exception:
+            return _download(url).decode("utf-8", errors="replace")
+        except _DOWNLOAD_ERRORS as exception:
             _log.warning("Unable to read a text asset from %s: %s", url, exception)
     return None
 
@@ -884,9 +912,12 @@ class _TraceFailureCache:
 
     A trace is a small blob addressed by its content ID, so it is keyed by that ID and each
     one is downloaded once.
+
+    ``unreadable_paths`` lists the traces that are there but could not be read.
     """
 
     def __init__(self, metadata: AssetsJsonldMetadata, /) -> None:
+        self.unreadable_paths: list[str] = []
         self._metadata = metadata
         self._cache: dict[str, tuple[str, ...]] = {}
 
@@ -919,6 +950,8 @@ class _TraceFailureCache:
     def _load(self, content_id: str, /) -> tuple[str, ...]:
         asset = self._metadata.content_id_to_asset.get(content_id)
         trace_text = _read_asset_text(asset) if asset is not None else None
+        if asset is not None and trace_text is None:
+            self.unreadable_paths.append(str(asset["path"]))
         failed_steps = _trace_failed_steps(trace_text) if trace_text is not None else ()
         return failed_steps
 
