@@ -84,9 +84,14 @@
     "md5": "60035b5d65fd4c16f2dc634a7dac5dee",
     "description": "Revised configuration to start the steps that most often ran out of memory higher. spikesort_lupin and postprocessing ask for 64 GB on their first attempt and quality_control for 32 GB, instead of 16 GB. Replayed on the capsules of revisions 11 to 15, that takes their out-of-memory kills from 109 to 9, and requests up to 64 GB waited no longer in the queue than 16 GB ones. Every other step starts where it did, and a retry still doubles the memory only after an out-of-memory failure. Otherwise identical to revision 15."
   },
+  "v17": {
+    "path": "name-mit+engaging_revision-17.config",
+    "md5": "3b24e3d92ad2c3ca16c91302ce0e3699",
+    "description": "Revised configuration to limit spikesort_lupin to six times the longest recording, between 2 and 36 hours, instead of 36 hours for every sort. A sort that fits in 12 hours may start on either CPU partition again. One stopped at its limit with less than 128 GB is retried with double the memory. Nextflow no longer repeats an sbatch that timed out from the same task directory, where two jobs could then run at once. The step is retried in a directory of its own instead, with the memory it had. Otherwise identical to revision 16."
+  },
   "default": {
-    "path": "name-mit+engaging_revision-16.config",
-    "md5": "60035b5d65fd4c16f2dc634a7dac5dee",
+    "path": "name-mit+engaging_revision-17.config",
+    "md5": "3b24e3d92ad2c3ca16c91302ce0e3699",
     "description": "The current recommended configuration."
   }
 }
