@@ -310,7 +310,7 @@ class PipelineQueue:
         return config_id
 
     @classmethod
-    def from_metadata(cls, metadata: AssetsJsonldMetadata, /) -> PipelineQueue:
+    def from_metadata(cls, metadata: AssetsJsonldMetadata, /, *, strict: bool = False) -> PipelineQueue:
         """
         Build a queue state from indexed DANDI assets metadata.
 
@@ -329,6 +329,15 @@ class PipelineQueue:
         metadata : AssetsJsonldMetadata
             Indexed assets metadata, as produced by :meth:`from_jsonld` or
             :meth:`from_dandi`.
+        strict : bool, optional
+            Whether to raise when a capsule's ``dataset_description.json`` or ``logs/trace.txt``
+            cannot be read. Otherwise that is only logged. The capsule then has a blank
+            provenance, or counts as successful even if a step failed.
+
+        Raises
+        ------
+        RuntimeError
+            If *strict* and one of those files cannot be read.
         """
         collection = _collect_job_capsules(metadata)
         upstream_cache = _UpstreamMetadataCache()
@@ -340,6 +349,10 @@ class PipelineQueue:
             provenance_cache=provenance_cache,
             trace_failure_cache=trace_failure_cache,
         )
+        unreadable_paths = sorted(provenance_cache.unreadable_paths + trace_failure_cache.unreadable_paths)
+        if strict and unreadable_paths:
+            message = f"Could not read {len(unreadable_paths)} job capsule file(s), such as {unreadable_paths[0]}."
+            raise RuntimeError(message)
         records.sort(key=_sort_key)
         return cls(entries=[JobCapsule.from_dict(record) for record in records])
 
@@ -388,7 +401,7 @@ class PipelineQueue:
         )
 
     @classmethod
-    def from_dandi(cls, *, dandiset_id: str = _JOB_CAPSULES_DANDISET_ID) -> PipelineQueue:
+    def from_dandi(cls, *, dandiset_id: str = _JOB_CAPSULES_DANDISET_ID, strict: bool = False) -> PipelineQueue:
         """
         Build a queue state from a Dandiset's remote ``assets.jsonld`` metadata.
 
@@ -400,8 +413,10 @@ class PipelineQueue:
         dandiset_id : str, optional
             The Dandiset whose ``assets.jsonld`` is read. Defaults to the job
             capsules Dandiset (``001697``).
+        strict : bool, optional
+            Whether to raise when a capsule's files cannot be read (see :meth:`from_metadata`).
         """
-        return cls.from_metadata(load_assets_jsonld_metadata(dandiset_id=dandiset_id))
+        return cls.from_metadata(load_assets_jsonld_metadata(dandiset_id=dandiset_id), strict=strict)
 
     def to_tsv_string(self) -> str:
         """Serialise all entries to a tab-separated ``jobs.tsv`` table (including header)."""
@@ -1257,7 +1272,8 @@ class PipelineQueue:
         ValueError
             If *pipeline* is not configured.
         RuntimeError
-            If one of the inputs cannot be read. That includes finding no job capsules at all.
+            If one of the inputs cannot be read. That includes finding no job capsules at all,
+            and a single capsule whose provenance or trace cannot be read.
         """
         pipelines = _load_pipeline_config().get("pipelines", {})
         params_keys = cls._params_keys_to_create(pipelines=pipelines, only_pipeline=pipeline, only_params_key=None)[
@@ -1269,7 +1285,7 @@ class PipelineQueue:
             content_id_to_dandiset_path=_load_content_id_to_usage_dandiset_path(),
         )
 
-        state = cls.from_dandi()
+        state = cls.from_dandi(strict=True)
         # A failed read of assets.jsonld is only logged, and looks like a Dandiset without capsules.
         if not state.entries:
             message = f"No job capsules could be read from {_JOB_CAPSULES_DANDISET_ID}, so the coverage is unknown."

@@ -278,6 +278,8 @@ An error line is any non-empty line of `logs/nextflow.log` or `logs/*slurm.log` 
 
 `dandicompute jobs coverage --output coverage.json` counts how many of a pipeline's qualifying assets have a `successful` capsule. `jobs.tsv` alone cannot give this, since it does not list the qualifying assets that have no capsule. The file is written locally and is not uploaded.
 
+A small file of a capsule that cannot be read is asked for twice more. If that fails too, the command stops with an error rather than count without it, and leaves an earlier file as it was.
+
 ```json
 {
   "generated_at": "2026-12-24T03:05:40+00:00",

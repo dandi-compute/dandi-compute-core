@@ -249,6 +249,19 @@ def test_no_job_capsules_at_all_is_an_error() -> None:
 
 
 @pytest.mark.ai_generated
+def test_capsule_files_that_cannot_be_read_are_an_error() -> None:
+    """The summary asks for a strict queue state, which raises rather than count without them."""
+    with (
+        _archive(qualifying=["asset-a"]),
+        mock.patch(f"{_MODULE}.PipelineQueue.from_dandi", side_effect=RuntimeError("could not be read")) as mock_read,
+        pytest.raises(RuntimeError, match="could not be read"),
+    ):
+        PipelineQueue.summarize_job_coverage()
+
+    mock_read.assert_called_once_with(strict=True)
+
+
+@pytest.mark.ai_generated
 def test_cli_prints_the_total_and_a_row_per_dandiset() -> None:
     """dandicompute jobs coverage needs no DANDI_API_KEY, and keeps the leading zeros of a Dandiset ID."""
     with _archive(
