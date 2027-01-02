@@ -20,6 +20,7 @@ from dandi_compute_code._cli import _dandicompute_group
             ["jobs", "create", "--help"],
             "Create a job capsule for every qualifying asset that does not have one yet.",
         ),
+        (["jobs", "coverage", "--help"], "Report how many qualifying assets have been processed, per Dandiset."),
         (["jobs", "refresh", "--help"], "Rewrite jobs.tsv into both Dandisets."),
         (["jobs", "pending", "--help"], "Report whether any queued jobs are awaiting submission."),
         (["jobs", "dispatch", "--help"], "Hand every pending job capsule to its SLURM array dispatcher."),

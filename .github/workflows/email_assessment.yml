@@ -89,7 +89,7 @@ jobs:
 
       - name: Send the email
         if: steps.record.outputs.path != ''
-        uses: dawidd6/action-send-mail@v22
+        uses: dawidd6/action-send-mail@v25
         with:
           server_address: smtp.gmail.com
           server_port: 465
