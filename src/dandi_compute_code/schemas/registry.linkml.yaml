@@ -60,7 +60,7 @@ classes:
 
       description:
         description: >-
-          What this entry is for, and how it differs from the others. Optional because the
-          LFP registry records only a path and a checksum.
+          What this entry is for, and how it differs from the others. Optional, but the
+          dashboard shows it for the parameter sets in use.
         range: string
         required: false
