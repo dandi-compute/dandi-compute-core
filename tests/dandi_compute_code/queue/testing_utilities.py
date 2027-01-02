@@ -9,10 +9,10 @@ fixtures (temporary directories, environment and network setup) live in
 
 import contextlib
 import io
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from unittest import mock
 
-from dandi_compute_code.dandiset import AssetMetadata, AssetsJsonldMetadata
+from dandi_compute_code.dandiset import AssetMetadata, AssetsJsonldMetadata, DandiArchiveClient
 from dandi_compute_code.dandiset._globals import _dandiset_derivatives_relative_dir
 from dandi_compute_code.queue import JobCapsule
 
@@ -61,6 +61,42 @@ def job_capsule_log_files(
     for file_name, lines in slurm_lines_by_file.items():
         files[f"{logs_path}/{file_name}"] = "\n".join(lines) + "\n"
     return files
+
+
+class InMemoryArchive(DandiArchiveClient):
+    """
+    An in-memory stand-in for the live archive, holding the draft assets of one Dandiset.
+
+    ``asset_ids`` maps the path of every asset still there to its ID, and ``deletions`` holds the
+    IDs handed to each deletion. The archive leaves *undeletable_paths* in place, as it does an
+    asset that was replaced after it was listed.
+    """
+
+    def __init__(self, *, dandiset_id: str, paths: Collection[str], undeletable_paths: Collection[str] = ()) -> None:
+        super().__init__(token="fake")
+        self.dandiset_id = dandiset_id
+        self.asset_ids = {path: f"asset-{index:04d}" for index, path in enumerate(paths)}
+        self.deletions: list[list[str]] = []
+        self._undeletable_ids = {self.asset_ids[path] for path in undeletable_paths}
+
+    def asset_ids_under(self, capsule_path: str, /) -> list[str]:
+        """The IDs of the assets under *capsule_path*, in the order of their paths."""
+        return [asset_id for path, asset_id in sorted(self.asset_ids.items()) if path.startswith(f"{capsule_path}/")]
+
+    def list_job_assets(self, *, dandiset_id: str, job_id: str) -> list[dict]:
+        return [
+            {"asset_id": asset_id, "path": path, "metadata": {}}
+            for path, asset_id in self.asset_ids.items()
+            if dandiset_id == self.dandiset_id and job_id in path.split("/")[:-1]
+        ]
+
+    def delete_assets(self, *, dandiset_id: str, asset_ids: list[str]) -> list[str]:
+        assert dandiset_id == self.dandiset_id
+        self.deletions.append(asset_ids)
+        deletable_ids = set(self.asset_ids.values()) - self._undeletable_ids
+        deleted = [asset_id for asset_id in asset_ids if asset_id in deletable_ids]
+        self.asset_ids = {path: asset_id for path, asset_id in self.asset_ids.items() if asset_id not in deleted}
+        return deleted
 
 
 @contextlib.contextmanager
