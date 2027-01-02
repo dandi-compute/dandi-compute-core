@@ -532,6 +532,18 @@ def _latest_repository_version_tag(pipeline_directory: pathlib.Path, /) -> str:
     return latest_version_tag
 
 
+@beartype.beartype
+def _is_older_pipeline_version(version: str, *, than: str) -> bool:
+    """Whether *version* is an earlier release than *than*. A version that cannot be read is not."""
+    latest_version = _parse_pipeline_version(than, label="latest pipeline")
+    try:
+        is_older = _parse_pipeline_version(version, label="recorded pipeline") < latest_version
+    except ValueError as error:
+        _log.warning(f"Not comparing a job capsule's version: {error}")
+        return False
+    return is_older
+
+
 def _load_pipeline_config() -> dict:
     """
     Read the packaged pipeline configuration and validate it against the LinkML schema.

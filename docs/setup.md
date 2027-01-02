@@ -115,6 +115,21 @@ Capsules are archived only by job ID. Pick the ones to archive from the `job_id`
 
 A capsule that fails to move is left in `001697` and the rest are still archived. The command then lists what moved and what failed, prints a `--job` command to retry the failures, and exits non-zero. The summary also lists any job IDs skipped as already archived. Rerunning the same `--job` list after a partial success is safe, since the moved capsules are skipped. A retry completes a capsule that an earlier attempt left half uploaded to the archive, in both Dandisets. Assets already there are skipped, the rest are uploaded, and only then is the source deleted. Once a failed capsule is archived, the next `jobs create` sees no capsule for that asset and forms a fresh one.
 
+#### Retry failures after a release
+
+A failed capsule keeps its asset from being given another one, even after a new pipeline version is out. `jobs retryable` lists the failed capsules that a newer version could get through, as the list `--job` takes.
+
+```bash
+dandicompute jobs retryable --pipeline lfp             # one pipeline
+dandicompute jobs retryable --days 7                   # only capsules of the last week, instead of 30 days
+```
+
+It lists a capsule when it failed on an older version than new capsules would run now, and uses the parameters and config they would be given. A capsule with other parameters or another config does not stand in the way of a new one, so it is left out. So is one whose asset has another capsule that would remain. The command changes nothing.
+
+Archiving the listed capsules does not start a retry by itself. It returns their assets to those `jobs create` picks from. `aind+ephys` has no daily cap, so its next run forms new capsules for all of them. `lfp` is capped at 2 capsules a day, picked at random from thousands of assets, so most of its failures wait for months.
+
+Check that a listed `lfp` job is no longer running before archiving it. A preempted run uploads its logs, which reads as `failed`, while SLURM starts it again.
+
 #### Copy, then prune
 
 A faster, two-step alternative to `archive add` copies capsules into `001873` first and deletes them from `001697` only once the copy is confirmed.
