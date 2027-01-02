@@ -170,6 +170,7 @@ _CASES = [
         id="dispatch_jobs-str-jitter",
     ),
     pytest.param(PipelineQueue.create_job_capsules, (), {"content_ids": "abc"}, id="create_job_capsules-str-ids"),
+    pytest.param(PipelineQueue.summarize_job_coverage, (1,), {}, id="summarize_job_coverage-int-pipeline"),
     pytest.param(JobCapsule.from_dict, ("not a dict",), {}, id="JobCapsule.from_dict"),
     pytest.param(JobCapsule.from_tsv_row, (["not", "a", "dict"],), {}, id="JobCapsule.from_tsv_row"),
     pytest.param(JobInfo, (), _JOB_INFO_KWARGS, id="JobInfo-int-job-id"),

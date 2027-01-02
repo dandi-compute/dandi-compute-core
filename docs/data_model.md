@@ -241,7 +241,7 @@ erDiagram
 
 Besides the two tables, two JSON reports are written into `001697`'s `derivatives/`. Each is rebuilt from scratch when its command runs.
 
-There is no separate statistics report. Every aggregate is a sum or count over `jobs.tsv`. The number of capsules is its row count, the bytes processed are the `asset_size_bytes` of its `successful` rows, and the total compute time is the sum of `process_wall_time_seconds`.
+There is no separate statistics report. Every aggregate is a sum or count over `jobs.tsv`, except for the [coverage](#coverage-report). The number of capsules is its row count, the bytes processed are the `asset_size_bytes` of its `successful` rows, and the total compute time is the sum of `process_wall_time_seconds`.
 
 `issues_dump.json`, from `dandicompute issues dump`:
 
@@ -273,3 +273,26 @@ An error line is any non-empty line of `logs/nextflow.log` or `logs/*slurm.log` 
   }
 }
 ```
+
+## Coverage report
+
+`dandicompute jobs coverage --output coverage.json` counts how many of a pipeline's qualifying assets have a `successful` capsule. `jobs.tsv` alone cannot give this, since it does not list the qualifying assets that have no capsule. The file is written locally and is not uploaded.
+
+```json
+{
+  "generated_at": "2026-12-24T03:05:40+00:00",
+  "pipeline": "aind+ephys",
+  "params": ["default", "lupin"],
+  "total": {"qualifying": 40, "successful": 12, "successful_by_params": {"default": 9, "lupin": 5}},
+  "dandisets": [
+    {
+      "dandiset_id": "000409",
+      "qualifying": 40,
+      "successful": 12,
+      "successful_by_params": {"default": 9, "lupin": 5}
+    }
+  ]
+}
+```
+
+`dandisets` has one record for every Dandiset with a qualifying asset, sorted by `dandiset_id`. `successful` counts an asset once, whatever the version, parameters or config of its successful capsules. `successful_by_params` only counts capsules formed with the file each parameter set's key points at now.
