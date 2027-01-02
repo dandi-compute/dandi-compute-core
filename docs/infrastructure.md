@@ -106,13 +106,13 @@ Each capsule has its own Nextflow work directory, `work/job-{id}/`. From v1.5.0 
 | `preprocessing` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
 | `spikesort_kilosort4`, `spikesort_kilosort25`, `spikesort_dartsort` | 16 + 1 GPU | 16 GB | `mit_normal_gpu` |
 | `spikesort_spykingcircus2` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
-| `spikesort_lupin` | 16 | 16 GB | `mit_preemptable` |
-| `postprocessing` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
-| `quality_control` | 16 | 16 GB | `mit_normal` or `mit_preemptable` |
+| `spikesort_lupin` | 16 | 64 GB | `mit_preemptable` |
+| `postprocessing` | 16 | 64 GB | `mit_normal` or `mit_preemptable` |
+| `quality_control` | 16 | 32 GB | `mit_normal` or `mit_preemptable` |
 | `nwb_ecephys` | 4 | 16 GB | `mit_normal` or `mit_preemptable` |
 | `curation`, `visualization`, `results_collector`, `quality_control_collector`, `nwb_subject`, `nwb_units` | 4 | 16 GB | `mit_normal` or `mit_preemptable` |
 
-These figures come from `configs/name-mit+engaging_revision-15.config`, which the `default` config key points to. Every step asks for 16 GB on its first attempt and doubles it each time it runs out of memory, so 16, 32, 64, 128 and then 256 GB. `save_provenance` starts at 2 GB instead, since it never uses more than a few MB. `resourceLimits` caps every request at 16 CPUs, 256 GB and 36 hours. Only `spikesort_lupin` asks for more than 12 hours. A retry stops once an attempt has run at the 256 GB cap. `maxRetries` allows eight retries. Four are what reaching the cap takes, and the rest leave room for a step lost at launch or preempted (see below). Any other failure still stops the capsule.
+These figures come from `configs/name-mit+engaging_revision-16.config`, which the `default` config key points to. Most steps ask for 16 GB on their first attempt. A step doubles its memory each time it runs out, so a step that starts at 16 GB goes to 32, 64, 128 and then 256 GB. `save_provenance` starts at 2 GB instead, since it never uses more than a few MB. `resourceLimits` caps every request at 16 CPUs, 256 GB and 36 hours. Only `spikesort_lupin` asks for more than 12 hours. A retry stops once an attempt has run at the 256 GB cap. `maxRetries` allows eight retries. Four are what reaching the cap takes, and the rest leave room for a step lost at launch or preempted (see below). Any other failure still stops the capsule.
 
 A step is lost at launch when its SLURM job dies before it writes an exit status. Nextflow then reports that the step "terminated for an unknown reason", with the exit status `Integer.MAX_VALUE`. Revision 12 retries such a step, even at the cap, since the failure has nothing to do with memory. Up to revision 14 the retry still doubled the step's memory, because every request scaled with the attempt number. Revision 12 also gives Nextflow 10 minutes to find a finished job's exit file, instead of the default 270 seconds. Revision 11 stopped the capsule on the first step lost at launch. Under Nextflow 25.10.4, with stand-in `sbatch` and `squeue` commands whose job ran and then vanished, revision 12 retried and finished, a step that kept vanishing stopped after six attempts, and an exit status of 2 still stopped the capsule at once.
 
@@ -123,6 +123,16 @@ Revision 14 gives every step a `/tmp` of its own. The config makes a folder in t
 Revision 15 raises the memory of a retry only when the previous attempt ran out of it. The `memory` closure reads the previous attempt's exit status, requested memory and work directory from `task.previousTrace`. A step that was preempted or lost at launch asks for the same memory again. Before it, both doubled the request. On 2026-12-23, job `2612235662ab` had one out-of-memory kill at 16 GB and two preemptions, at 32 and 64 GB, so its fourth attempt asked for 128 GB. It peaked at 83.8 GB. The closure checks for a preemption first, since stopping a step can also end it with 137, or with 1 and `BrokenProcessPool`.
 
 Revision 15 also gives `spikesort_lupin` 36 hours, on `mit_preemptable` alone. `mit_normal` allows 12 hours, and SLURM can be set to refuse a job that exceeds the limit of any partition it names. Job `2611153ee055`, a 3.3 hour Neuropixels recording, was still matching templates when its 12 hours ran out. 36 hours leaves 12 of the 48 hours of the capsule's own job for the steps before and after the sort. A sort that is still running when that job ends starts over in the requeued run. A sort that hangs now also holds its place for 36 hours before it stops. A sort does not start when its 36 hours would run into a maintenance reservation. Under Nextflow 25.10.4, with stand-in `sbatch` and `squeue` commands, out-of-memory failures doubled the request, and preemptions and lost jobs left it as it was. A step still stopped after running out of memory at 256 GB, and at its time limit.
+
+Revision 16 starts `spikesort_lupin` and `postprocessing` at 64 GB and `quality_control` at 32 GB. The values come from replaying the single-recording capsules of revisions 11 to 15 in Dandisets `001697` and `001873`, as they stood on 2027-01-01. An exit status of 137 counts as running out of memory.
+
+| Nextflow process | Capsules | Out-of-memory kills from 16 GB | Kills from the new start | Memory held, in GB-hours |
+|---|---|---|---|---|
+| `spikesort_lupin` | 35 | 37 | 5 | +14% |
+| `postprocessing` | 49 | 41 | 1 | +20% |
+| `quality_control` | 48 | 31 | 3 | about the same |
+
+Seven of the 35 Lupin sorts never finished, so their real need is unknown and the 5 could be as high as 20. A larger first request did not cost queue time. Across 1,073 steps submitted from 2026-12-22 on, the median wait was 8.4 minutes at 16 GB, 7.5 at 32 GB and 7.4 at 64 GB. Only 15 of them asked for more than 64 GB. A start scaled by recording length and channel count did no better for Lupin than a flat 64 GB. `preprocessing` stays at 16 GB, since 71 of its 87 runs fit and a kill there costs about 3 minutes.
 
 Nextflow counts a step as out of memory in two cases.
 
@@ -137,7 +147,7 @@ The GPU sorters retry the same way. The ORCD documentation gives each GPU 256 GB
 
 The cap matters because SLURM limits how much memory one user's jobs may hold at once. On `mit_normal`, DANDI never had more than 384 GB running at once, and a second 256 GB step always waited with the reason `QOSMaxMemoryPerUser` while one ran. The per-user cap is therefore below 512 GB, and revision 8's 256 GB requests ran about one at a time across every capsule. `sacctmgr show qos format=name,maxtrespu%60` on the cluster shows the exact cap. 256 GB is the largest request seen to run there, so no retry asks for more.
 
-The `peak_rss` column of the `trace.txt` in each capsule's `logs/` shows how many attempts a step now takes. The table counts the finished runs on revisions 5 through 10 in Dandisets `001697` and `001873`, by the first attempt whose memory is at least the run's peak.
+The `peak_rss` column of the `trace.txt` in each capsule's `logs/` shows how many attempts a step takes. The table counts the finished runs on revisions 5 through 10 in Dandisets `001697` and `001873`, by the first attempt whose memory is at least the run's peak when every step starts at 16 GB.
 
 | Nextflow process | Runs | Median peak | 90th percentile | Runs by attempts, 1 / 2 / 3 / 4 / 5 / over the cap | Typical attempts |
 |---|---|---|---|---|---|
