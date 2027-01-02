@@ -84,6 +84,7 @@ def test_with_status_selects_only_that_status(status: str) -> None:
         pytest.param("pending", "pending", id="pending"),
         pytest.param("stalled", "stalled", id="stalled"),
         pytest.param("failed", "failed", id="failed"),
+        pytest.param("partial_success", "partial_success", id="partial_success"),
         pytest.param("successful", "successful", id="successful"),
     ],
 )
